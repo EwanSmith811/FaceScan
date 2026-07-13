@@ -3,15 +3,35 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import ProcessingOverlay from "@/components/processing-overlay";
-import {
-  createAnalysisCacheKey,
-  loadCachedAnalysis,
-  saveCachedAnalysis,
-} from "@/lib/analysis-cache";
-import type { TraitMap } from "@/lib/merge-results";
+import FaceScanOverlay from "@/components/face-scan-overlay";
+import type { FrontFaceData } from "@/lib/landmarks";
+import type { ScoredAnalysis } from "@/lib/merge-results";
 import { mergeResults } from "@/lib/merge-results";
 import { clearInput, loadInput, saveResult } from "@/lib/session";
+
+const GEOMETRY_TIMEOUT_MS = 12_000;
+const EMPTY_FACE: FrontFaceData = {
+  measurements: null,
+  landmarks: null,
+  connections: null,
+};
+
+// Landmark extraction is best-effort: any failure (no face, WASM load error,
+// timeout) falls back to an LLM-only scan and a mesh-free overlay.
+async function tryExtractFace(frontBase64: string): Promise<FrontFaceData> {
+  try {
+    const { extractFrontFace } = await import("@/lib/landmarks");
+
+    return await Promise.race([
+      extractFrontFace(frontBase64),
+      new Promise<FrontFaceData>((resolve) => {
+        window.setTimeout(() => resolve(EMPTY_FACE), GEOMETRY_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return EMPTY_FACE;
+  }
+}
 
 type AnalyzeErrorResponse = {
   error?: string;
@@ -36,6 +56,8 @@ function formatRetryAfter(totalSeconds: number): string {
 export default function ProcessingPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [frontImage, setFrontImage] = useState<string | null>(null);
+  const [faceData, setFaceData] = useState<FrontFaceData>(EMPTY_FACE);
 
   useEffect(() => {
     const input = loadInput();
@@ -45,37 +67,27 @@ export default function ProcessingPage() {
       return;
     }
 
+    setFrontImage(input.frontBase64);
+
     const run = async () => {
       try {
-        const cacheKey = await createAnalysisCacheKey(
-          input.frontBase64,
-          input.sideBase64,
-          JSON.stringify(input.profile),
-        );
-        const cachedTraits = loadCachedAnalysis(cacheKey);
+        const face = await tryExtractFace(input.frontBase64);
+        setFaceData(face);
+        const measurements = face.measurements;
 
-        if (cachedTraits !== null) {
-          const cachedResult = mergeResults(cachedTraits, {
-            frontBase64: input.frontBase64,
-            sideBase64: input.sideBase64,
-          }, input.profile);
-
-          saveResult(cachedResult);
-          clearInput();
-          router.replace("/results");
-          return;
-        }
-
-        const traits = await fetch("/api/analyze", {
+        const scored = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             frontImage: input.frontBase64,
             sideImage: input.sideBase64,
             profile: input.profile,
+            measurements,
           }),
         }).then(async (response) => {
-          const data = (await response.json()) as TraitMap | AnalyzeErrorResponse;
+          const data = (await response.json()) as
+            | ScoredAnalysis
+            | AnalyzeErrorResponse;
 
           if (!response.ok) {
             const retryAfterHeader = response.headers.get("Retry-After");
@@ -100,12 +112,10 @@ export default function ProcessingPage() {
             );
           }
 
-          return data as TraitMap;
+          return data as ScoredAnalysis;
         });
 
-        saveCachedAnalysis(cacheKey, traits);
-
-        const result = mergeResults(traits, {
+        const result = mergeResults(scored, {
           frontBase64: input.frontBase64,
           sideBase64: input.sideBase64,
         }, input.profile);
@@ -138,5 +148,11 @@ export default function ProcessingPage() {
     );
   }
 
-  return <ProcessingOverlay />;
+  return (
+    <FaceScanOverlay
+      imageSrc={frontImage}
+      landmarks={faceData.landmarks}
+      connections={faceData.connections}
+    />
+  );
 }

@@ -1,0 +1,13 @@
+{
+  "note": "Identity by default. The bucket/ranking/self-check prompt now handles BOTH spreading and centering (population midpoint = 5.5), so calibration should not shift scores at all until real data justifies it. The earlier downward midrange pull (raw 5.5 -> 5.1) was tuned for a model that clustered high; it just added harshness once the prompt stopped over-clustering. Refit from real data with: npx tsx scripts/eval.ts --emit-calibration",
+  "target": { "mean": 5.5, "sd": 1.5 },
+  "anchors": [
+    [1.0, 1.0],
+    [3.0, 3.0],
+    [5.0, 5.0],
+    [5.5, 5.5],
+    [7.0, 7.0],
+    [9.0, 9.0],
+    [10.0, 10.0]
+  ]
+}

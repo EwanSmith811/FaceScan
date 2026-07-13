@@ -1,3 +1,4 @@
+import { CALIBRATION_TARGET } from "@/lib/calibration";
 import type { TraitKey } from "@/lib/merge-results";
 import type { AnalysisProfile } from "@/lib/session";
 
@@ -6,22 +7,13 @@ type PercentileResult = {
   comparisonLabel: string;
 };
 
-type DistributionSpec = {
-  mean: number;
-  deviation: number;
-};
-
-const TRAIT_DISTRIBUTIONS: Record<TraitKey, DistributionSpec> = {
-  symmetry: { mean: 5.9, deviation: 1.05 },
-  canthalTilt: { mean: 5.6, deviation: 1.1 },
-  facialThirds: { mean: 5.8, deviation: 1.0 },
-  chinProjection: { mean: 5.7, deviation: 1.15 },
-  dimorphism: { mean: 5.7, deviation: 1.2 },
-  jawline: { mean: 5.6, deviation: 1.2 },
-  cheekbone: { mean: 5.7, deviation: 1.1 },
-  skin: { mean: 5.9, deviation: 1.15 },
-  hair: { mean: 5.8, deviation: 1.2 },
-  browRidge: { mean: 5.7, deviation: 1.1 },
+// Percentiles are internally consistent by construction: the calibration map
+// in lib/calibration.ts sends raw LLM scores onto a normal(mean, sd) target
+// distribution, and the same distribution is used here to convert a score back
+// into a population percentile. Refit both together via scripts/eval.ts.
+const DISTRIBUTION = {
+  mean: CALIBRATION_TARGET.mean,
+  deviation: CALIBRATION_TARGET.sd,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -33,15 +25,7 @@ function formatTopPercent(value: number): string {
     return String(Math.round(value));
   }
 
-  if (value >= 0.1) {
-    return value.toFixed(1);
-  }
-
-  if (value >= 0.01) {
-    return value.toFixed(2);
-  }
-
-  return value.toFixed(3);
+  return value.toFixed(1);
 }
 
 // Fast approximation of the standard normal CDF for UI percentile display.
@@ -83,37 +67,15 @@ function getAgeAdjustment(
   return 0;
 }
 
-function getRubricAdjustment(
-  traitKey: TraitKey,
-  rubric: AnalysisProfile["rubric"] | undefined,
-): number {
-  if (!rubric || rubric === "universal") {
-    return 0;
-  }
-
-  if (traitKey === "dimorphism") {
-    return rubric === "male" ? -0.05 : 0.05;
-  }
-
-  if (traitKey === "browRidge") {
-    return rubric === "male" ? -0.04 : 0.04;
-  }
-
-  return 0;
-}
-
 export function getPercentileForTrait(
   traitKey: TraitKey,
   score: number,
   profile: AnalysisProfile | null,
 ): PercentileResult {
-  const distribution = TRAIT_DISTRIBUTIONS[traitKey];
   const adjustedMean =
-    distribution.mean +
-    getAgeAdjustment(traitKey, profile?.ageBand) +
-    getRubricAdjustment(traitKey, profile?.rubric);
-  const zScore = (score - adjustedMean) / distribution.deviation;
-  const exactTopPercent = clamp(100 - normalCdf(zScore) * 100, 0.001, 99);
+    DISTRIBUTION.mean + getAgeAdjustment(traitKey, profile?.ageBand);
+  const zScore = (score - adjustedMean) / DISTRIBUTION.deviation;
+  const exactTopPercent = clamp(100 - normalCdf(zScore) * 100, 0.1, 99);
   const topPercentLabel = formatTopPercent(exactTopPercent);
 
   if (!profile) {

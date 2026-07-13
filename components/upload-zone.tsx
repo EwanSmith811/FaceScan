@@ -103,7 +103,7 @@ export default function UploadZone({
           <>
             <img
               alt={label}
-              className="pointer-events-none absolute inset-0 h-full w-full rounded-[1.25rem] object-cover"
+              className="pointer-events-none absolute inset-0 h-full w-full rounded-[1.25rem] object-contain"
               src={previewUrl}
             />
             <div className="absolute inset-0 rounded-[1.25rem] bg-gradient-to-t from-black/35 via-transparent to-black/10" />

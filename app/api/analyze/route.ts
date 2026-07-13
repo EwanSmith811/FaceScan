@@ -1,4 +1,5 @@
 import { scoreAllTraits } from "@/lib/llm-scoring";
+import { sanitizeMeasurements } from "@/lib/measurements";
 import type { AnalysisAgeBand, AnalysisRubric } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -10,6 +11,7 @@ type AnalyzeRequestBody = {
     rubric?: AnalysisRubric;
     ageBand?: AnalysisAgeBand;
   } | null;
+  measurements?: unknown;
 };
 
 type RateLimitEntry = {
@@ -192,6 +194,7 @@ export async function POST(req: Request): Promise<Response> {
     const frontImage = body.frontImage?.trim();
     const sideImage = body.sideImage?.trim();
     const profile = validateProfile(body.profile);
+    const measurements = sanitizeMeasurements(body.measurements);
     const frontError = validateImagePayload(frontImage);
     const sideError = validateImagePayload(sideImage);
 
@@ -202,7 +205,12 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
-    const scores = await scoreAllTraits(frontImage!, sideImage!, profile);
+    const scores = await scoreAllTraits(
+      frontImage!,
+      sideImage!,
+      profile,
+      measurements,
+    );
 
     return Response.json(scores, {
       status: 200,

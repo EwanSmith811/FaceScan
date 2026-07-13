@@ -1,0 +1,8 @@
+# Local eval / calibration photos and manifest — never commit personal or licensed images
+photos/
+manifest.json
+*.jpg
+*.jpeg
+*.png
+*.webp
+!../public/**

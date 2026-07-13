@@ -26,12 +26,12 @@ const RUBRIC_OPTIONS: Array<{
   {
     value: "male",
     label: "Male rubric",
-    description: "Optimizes dimorphism and brow-area calibration for male facial standards.",
+    description: "Optimizes percentile calibration for male facial standards.",
   },
   {
     value: "female",
     label: "Female rubric",
-    description: "Optimizes dimorphism and structure calibration for female facial standards.",
+    description: "Optimizes percentile calibration for female facial standards.",
   },
   {
     value: "universal",
@@ -93,8 +93,9 @@ export default function AnalysisProfileModal({
                 Sharpen The Read
               </h2>
               <p className="mt-2 max-w-lg text-sm leading-6 text-zinc-400">
-                Add a rubric and age range to calibrate dimorphism, brow area,
-                skin, and hair more accurately. You can also skip this.
+                Add a rubric and age range to calibrate percentile comparisons
+                for facial structure, skin, and hair more accurately. You can
+                also skip this.
               </p>
             </div>
 

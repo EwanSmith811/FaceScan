@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import CompositeScore from "@/components/composite-score";
 import TraitCard from "@/components/trait-card";
 import { GLSLHills } from "@/components/ui/glsl-hills";
+import { getTopPriorities } from "@/lib/advice-library";
 import type { AnalysisResult } from "@/lib/merge-results";
 import { clearResult, loadResult } from "@/lib/session";
 
@@ -14,15 +15,15 @@ const GOLD_HILLS_COLOR: [number, number, number] = [0.93, 0.6, 0.14];
 
 const traitOrder = [
   "symmetry",
-  "canthalTilt",
+  "eyeAreaHarmony",
   "facialThirds",
   "chinProjection",
-  "dimorphism",
+  "lipFullness",
   "jawline",
   "cheekbone",
   "skin",
   "hair",
-  "browRidge",
+  "noseHarmony",
 ] as const;
 
 export default function ResultsPage() {
@@ -53,6 +54,7 @@ export default function ResultsPage() {
   }
 
   const currentResult = result;
+  const priorities = getTopPriorities(currentResult.traits);
 
   async function handleShare() {
     const lines = [
@@ -178,6 +180,17 @@ export default function ResultsPage() {
         </div>
       </div>
 
+      {currentResult.summary ? (
+        <section className="relative z-10 mx-auto mb-10 max-w-2xl px-6 text-center">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-amber-700/70">
+            Combined Assessment
+          </p>
+          <p className="text-sm leading-relaxed text-zinc-300">
+            {currentResult.summary}
+          </p>
+        </section>
+      ) : null}
+
       <p className="relative z-10 mb-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-amber-700/70">
         Trait Breakdown
       </p>
@@ -193,6 +206,50 @@ export default function ResultsPage() {
           />
         ))}
       </div>
+
+      {priorities.length > 0 ? (
+        <>
+          <p className="relative z-10 mb-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-amber-700/70">
+            Your Top Priorities
+          </p>
+
+          <div className="relative z-10 mx-auto mb-16 flex max-w-4xl flex-col gap-4 px-6">
+            {priorities.map((priority, i) => (
+              <div
+                className="flex items-start gap-4 rounded-xl border border-amber-700/20 bg-zinc-900/95 p-5"
+                key={priority.traitKey}
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-600/15 text-sm font-bold text-amber-500">
+                  {i + 1}
+                </span>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-baseline gap-2">
+                    <p className="text-sm font-semibold text-white">
+                      {priority.label}
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      {priority.score.toFixed(1)}/10
+                    </p>
+                  </div>
+                  <p className="text-xs leading-relaxed text-amber-100/90">
+                    {priority.tip}
+                  </p>
+                </div>
+              </div>
+            ))}
+            <p className="text-center text-[11px] leading-relaxed text-zinc-600">
+              Priorities only include below-strong traits with a realistic
+              maintenance, presentation, grooming, or care option. Structural
+              traits are excluded.
+            </p>
+          </div>
+        </>
+      ) : (
+        <p className="relative z-10 mx-auto mb-16 max-w-xl px-6 text-center text-sm text-zinc-500">
+          No changeable trait needs a corrective priority. Use the optional
+          notes above for maintenance or presentation only.
+        </p>
+      )}
 
       <div className="relative z-10 flex justify-center pb-16">
         <button

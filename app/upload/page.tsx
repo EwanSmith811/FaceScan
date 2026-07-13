@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import AnalysisProfileModal from "@/components/analysis-profile-modal";
@@ -11,12 +11,6 @@ import {
   normalizeUploadFile,
 } from "@/lib/image-processing";
 import { type AnalysisProfile, saveInput } from "@/lib/session";
-import {
-  clearCachedUpload,
-  clearCachedUploads,
-  loadCachedUpload,
-  saveCachedUpload,
-} from "@/lib/upload-cache";
 
 const GOLD_HILLS_COLOR: [number, number, number] = [0.93, 0.6, 0.14];
 
@@ -34,40 +28,18 @@ export default function UploadPage() {
   const [frontLoading, setFrontLoading] = useState(false);
   const [sideLoading, setSideLoading] = useState(false);
 
-  const persistNormalizedFile = useCallback(async (
+  async function handleFile(
     file: File,
-    cacheKey: "front" | "side",
     setFile: React.Dispatch<React.SetStateAction<File | null>>,
     setError: React.Dispatch<React.SetStateAction<string | null>>,
     setLoading: React.Dispatch<React.SetStateAction<boolean>>,
-  ) => {
+  ) {
     setLoading(true);
     setError(null);
 
     try {
       const normalizedFile = await normalizeUploadFile(file);
       setFile(normalizedFile);
-      await saveCachedUpload(cacheKey, normalizedFile);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  async function handleFile(
-    file: File,
-    cacheKey: "front" | "side",
-    setFile: React.Dispatch<React.SetStateAction<File | null>>,
-    setError: React.Dispatch<React.SetStateAction<string | null>>,
-    setLoading: React.Dispatch<React.SetStateAction<boolean>>,
-  ) {
-    try {
-      await persistNormalizedFile(
-        file,
-        cacheKey,
-        setFile,
-        setError,
-        setLoading,
-      );
     } catch (error) {
       const message =
         error instanceof Error
@@ -76,79 +48,10 @@ export default function UploadPage() {
 
       setFile(null);
       setError(message);
-
-      try {
-        await clearCachedUpload(cacheKey);
-      } catch {
-        return;
-      }
+    } finally {
+      setLoading(false);
     }
   }
-
-  const restoreCachedFile = useCallback(async (
-    file: File,
-    cacheKey: "front" | "side",
-    setFile: React.Dispatch<React.SetStateAction<File | null>>,
-    setError: React.Dispatch<React.SetStateAction<string | null>>,
-    setLoading: React.Dispatch<React.SetStateAction<boolean>>,
-  ) => {
-    try {
-      await persistNormalizedFile(
-        file,
-        cacheKey,
-        setFile,
-        setError,
-        setLoading,
-      );
-    } catch {
-      setFile(null);
-      setError(null);
-
-      try {
-        await clearCachedUpload(cacheKey);
-      } catch {
-        return;
-      }
-    }
-  }, [persistNormalizedFile]);
-
-  useEffect(() => {
-    let isActive = true;
-
-    void Promise.all([loadCachedUpload("front"), loadCachedUpload("side")])
-      .then(([cachedFront, cachedSide]) => {
-        if (!isActive) {
-          return;
-        }
-
-        if (cachedFront) {
-          void restoreCachedFile(
-            cachedFront,
-            "front",
-            setFrontFile,
-            setFrontError,
-            setFrontLoading,
-          );
-        }
-
-        if (cachedSide) {
-          void restoreCachedFile(
-            cachedSide,
-            "side",
-            setSideFile,
-            setSideError,
-            setSideLoading,
-          );
-        }
-      })
-      .catch(() => {
-        return;
-      });
-
-    return () => {
-      isActive = false;
-    };
-  }, [restoreCachedFile]);
 
   const canAnalyze =
     frontFile !== null &&
@@ -165,12 +68,6 @@ export default function UploadPage() {
     setSideLoading(true);
     setFrontError(null);
     setSideError(null);
-
-    try {
-      await clearCachedUploads();
-    } catch {
-      // Ignore cache-clear failures and continue the analysis flow.
-    }
 
     try {
       const [frontBase64, sideBase64] = await Promise.all([
@@ -276,7 +173,6 @@ export default function UploadPage() {
               onFile={(file) =>
                 void handleFile(
                   file,
-                  "front",
                   setFrontFile,
                   setFrontError,
                   setFrontLoading,
@@ -292,7 +188,6 @@ export default function UploadPage() {
               onFile={(file) =>
                 void handleFile(
                   file,
-                  "side",
                   setSideFile,
                   setSideError,
                   setSideLoading,

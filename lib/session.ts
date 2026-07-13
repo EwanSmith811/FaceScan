@@ -14,95 +14,34 @@ export interface ProcessingInput {
   profile: AnalysisProfile | null;
 }
 
-const RESULT_STORAGE_KEY = "facescan_result";
-const INPUT_STORAGE_KEY = "facescan_input";
+// In-memory only — by design, nothing is persisted. The current scan's images
+// and result live in module memory for the duration of the client session
+// (they survive client-side navigation between /upload → /processing →
+// /results) and are lost on a page refresh or tab close. No facial data ever
+// touches localStorage, sessionStorage, IndexedDB, or disk.
 let memoryInput: ProcessingInput | null = null;
 let memoryResult: AnalysisResult | null = null;
 
 export function saveInput(input: ProcessingInput): void {
   memoryInput = input;
-
-  if (typeof window === "undefined") return;
-
-  try {
-    sessionStorage.setItem(INPUT_STORAGE_KEY, JSON.stringify(input));
-  } catch {
-    return;
-  }
-}
-
-export function saveResult(result: AnalysisResult): void {
-  memoryResult = result;
-
-  if (typeof window === "undefined") return;
-
-  try {
-    sessionStorage.setItem(RESULT_STORAGE_KEY, JSON.stringify(result));
-  } catch {
-    return;
-  }
-}
-
-export function loadResult(): AnalysisResult | null {
-  if (memoryResult !== null) {
-    return memoryResult;
-  }
-
-  if (typeof window === "undefined") return null;
-
-  try {
-    const raw = sessionStorage.getItem(RESULT_STORAGE_KEY);
-
-    if (!raw) {
-      return null;
-    }
-
-    return JSON.parse(raw) as AnalysisResult;
-  } catch {
-    return null;
-  }
-}
-
-export function clearResult(): void {
-  memoryResult = null;
-
-  if (typeof window === "undefined") return;
-
-  try {
-    sessionStorage.removeItem(RESULT_STORAGE_KEY);
-  } catch {
-    return;
-  }
 }
 
 export function loadInput(): ProcessingInput | null {
-  if (memoryInput !== null) {
-    return memoryInput;
-  }
-
-  if (typeof window === "undefined") return null;
-
-  try {
-    const raw = sessionStorage.getItem(INPUT_STORAGE_KEY);
-
-    if (!raw) {
-      return null;
-    }
-
-    return JSON.parse(raw) as ProcessingInput;
-  } catch {
-    return null;
-  }
+  return memoryInput;
 }
 
 export function clearInput(): void {
   memoryInput = null;
+}
 
-  if (typeof window === "undefined") return;
+export function saveResult(result: AnalysisResult): void {
+  memoryResult = result;
+}
 
-  try {
-    sessionStorage.removeItem(INPUT_STORAGE_KEY);
-  } catch {
-    return;
-  }
+export function loadResult(): AnalysisResult | null {
+  return memoryResult;
+}
+
+export function clearResult(): void {
+  memoryResult = null;
 }

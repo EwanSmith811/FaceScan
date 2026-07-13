@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   animate,
   motion,
@@ -41,14 +41,27 @@ export default function CompositeScore({ score }: CompositeScoreProps) {
   const count = useMotionValue(0);
   const rounded = useTransform(count, (value) => value.toFixed(1));
   const interpretation = getInterpretation(score);
+  const [showInterpretation, setShowInterpretation] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    setShowInterpretation(false);
+
     const controls = animate(count, score, {
       duration: 1,
       ease: "easeOut",
     });
 
-    return () => controls.stop();
+    void controls.then(() => {
+      if (!cancelled) {
+        setShowInterpretation(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      controls.stop();
+    };
   }, [count, score]);
 
   return (
@@ -62,11 +75,18 @@ export default function CompositeScore({ score }: CompositeScoreProps) {
       <p className="mt-1 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-600">
         OVERALL SCORE
       </p>
-      <span
-        className={`mt-3 rounded-full px-4 py-1.5 text-sm font-semibold ${interpretation.className}`}
-      >
-        {interpretation.label}
-      </span>
+      <div className="mt-3 flex h-8 items-center">
+        {showInterpretation ? (
+          <motion.span
+            animate={{ opacity: 1, y: 0 }}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${interpretation.className}`}
+            initial={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
+          >
+            {interpretation.label}
+          </motion.span>
+        ) : null}
+      </div>
     </div>
   );
 }

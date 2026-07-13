@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 
 import ScoreRing from "@/components/score-ring";
+import { TRAIT_ADVICE } from "@/lib/advice-library";
 import type { TraitKey, TraitScore } from "@/lib/merge-results";
 import type { AnalysisProfile } from "@/lib/session";
 import { getPercentileForTrait } from "@/lib/trait-percentiles";
@@ -17,18 +18,17 @@ interface TraitCardProps {
 
 const descriptions: Record<string, string> = {
   symmetry: "How evenly balanced the left and right sides of your face are",
-  canthalTilt: "The upward or downward angle of your outer eye corners",
+  eyeAreaHarmony: "How balanced, open, and well-proportioned your eye area looks",
   facialThirds:
     "How evenly your face divides into forehead, midface, and lower face",
   chinProjection:
     "How far your chin extends forward relative to your facial profile",
-  dimorphism:
-    "The degree of sexually dimorphic structure in the brow, jaw, and lower face",
+  lipFullness: "The volume, shape, and overall harmony of your lips",
   jawline: "The sharpness and definition of your jaw and mandibular angle",
   cheekbone: "The prominence and lateral projection of your cheekbones",
   skin: "The visible clarity, smoothness, and evenness of your skin",
   hair: "The density, thickness, texture, and grooming quality of your hair",
-  browRidge: "The framing, thickness, and position of your brow above the eyes",
+  noseHarmony: "How proportionate and balanced your nose looks from the front and side",
 };
 
 export default function TraitCard({
@@ -64,6 +64,12 @@ export default function TraitCard({
         </div>
       </div>
 
+      {trait.evidence ? (
+        <p className="text-xs italic leading-relaxed text-zinc-400">
+          &ldquo;{trait.evidence}&rdquo;
+        </p>
+      ) : null}
+
       <div>
         <button
           className="flex w-fit items-center gap-1.5 text-xs text-zinc-600 transition-colors hover:text-zinc-400"
@@ -80,7 +86,9 @@ export default function TraitCard({
           >
             <path d="M6 9l6 6 6-6" />
           </motion.svg>
-          Improvement Tip
+          {TRAIT_ADVICE[traitKey].changeability === "fixed"
+            ? "Styling Note"
+            : "Practical Option"}
         </button>
 
         {tipOpen ? (
