@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { blend, features } from "../lib/hybrid/predict";
+import { align, pixels } from "../lib/hybrid/encoder";
 import { rankAgreement } from "./ranking";
 import { POST } from "../app/api/analyze/route";
 import { adjustRanking, geometryAdjustment } from "../lib/front-ranking";
@@ -440,4 +442,60 @@ test("optional review fails soft and never overrides a retake", async () => {
     });
   };
   assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
+});
+
+test("visual features preserve the trained layout across aspect ratio and camera roll", () => {
+  function vector(w: number, h: number, roll: number) {
+    const pts = landmarks(w, h, roll);
+    pts[61] = pts[133];
+    pts[291] = pts[362];
+    pts[2] = pts[1];
+    const flat = pts.slice(0, 468).flatMap(({ x, y }) => [x, y]);
+    const embedding = new Float32Array(1536).fill(0.2);
+    return features(pixels(flat, w, h), embedding);
+  }
+  const original = vector(800, 800, 0);
+  assert.equal(original.length, 2498);
+  assert.equal(original[1536 + 2 * 33], -0.75);
+  assert.equal(original[2498 - 26 + 8], 2);
+  for (const other of [vector(800, 1600, 9), vector(1600, 800, -9)]) {
+    assert.ok(other.every((v, i) => Math.abs(v - original[i]) < 1e-6));
+  }
+});
+
+test("standard crop levels the eyes, reflects the borders and rejects degenerate inputs", () => {
+  const points = pixels(landmarks(800, 650, 8).slice(0, 468).flatMap(({ x, y }) => [x, y]), 800, 650);
+  const rgb = Buffer.alloc(800 * 650 * 3, 125);
+  for (const i of [33, 263]) {
+    const x = Math.round(points[2 * i]);
+    const y = Math.round(points[2 * i + 1]);
+    for (let j = y-6; j <= y+6; j++) rgb.fill(255, 3*(j*800+x-6), 3*(j*800+x+7));
+  }
+  const crop = align(rgb, 800, 650, points);
+  assert.equal(crop.length, 350 * 350 * 3);
+  assert.equal(crop[0], 125);
+  for (const x of [106, 243]) assert.equal(crop[(152 * 350 + x) * 3], 255);
+  assert.throws(() => pixels([], 800, 650));
+  assert.throws(() => pixels(Array(936).fill(null), 800, 650));
+  assert.throws(() => pixels(Array(936).fill(Infinity), 800, 650));
+  assert.throws(() => align(rgb, 800, 650, new Float64Array(936)));
+  assert.throws(() => features(new Float64Array(936), new Float32Array(1536)));
+});
+
+test("hybrid routing mixes unrounded estimates before display", () => {
+  assert.ok(Math.abs(blend(4, 8, 6, 0) - 6.55) < 1e-9);
+  assert.equal(blend(4, 8, 6, 1), 5);
+  assert.ok(Math.abs(blend(4, 8, 6, 0.5) - 5.775) < 1e-9);
+  assert.throws(() => blend(4, NaN, 6, 0));
+});
+
+test("a failed visual pass preserves the reviewed score, response shape and retake gate", async () => {
+  process.env.FACESCAN_HYBRID_KEY = "unavailable";
+  const requests = mockReviews([validReview(), validReview(), { retake: true }]);
+  const mesh = Array(936).fill(0.123456789);
+  const baseline = await scoreAllTraits("front", "side");
+  const result = await scoreAllTraits("front", "side", null, null, mesh);
+  assert.deepEqual(result, baseline);
+  await assert.rejects(scoreAllTraits("front", "side", null, null, mesh), RetakeRequired);
+  assert.doesNotMatch(requests.join(""), /0\.123456789|landmarks|FACESCAN_HYBRID_KEY/);
 });

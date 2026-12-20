@@ -4,6 +4,7 @@ import { sanitizeMeasurements } from "@/lib/measurements";
 import type { AnalysisAgeBand, AnalysisRubric } from "@/lib/session";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 type AnalyzeRequestBody = {
   frontImage?: string;
@@ -13,6 +14,7 @@ type AnalyzeRequestBody = {
     ageBand?: AnalysisAgeBand;
   } | null;
   measurements?: unknown;
+  landmarks?: unknown;
 };
 
 type RateLimitEntry = {
@@ -220,6 +222,7 @@ export async function POST(req: Request): Promise<Response> {
       sideImage,
       profile,
       measurements,
+      body.landmarks,
     );
 
     return Response.json(scores, {

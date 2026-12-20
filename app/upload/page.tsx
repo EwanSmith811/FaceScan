@@ -227,8 +227,8 @@ export default function UploadPage() {
           </button>
 
           <p className="mt-4 text-center text-xs text-zinc-500">
-            Photos are resized on your device and sent to OpenAI. The front
-            photo may also be scored separately.
+            Photos are resized on your device and sent to OpenAI. Our server
+            also processes front photo landmarks for this scan.
           </p>
         </section>
       </div>

@@ -1,6 +1,6 @@
 import { getActionsForRubric, resolveAdviceText } from "@/lib/advice-library";
 import type { RankingSignals } from "@/lib/front-ranking";
-import { computeComposite, displayScore } from "@/lib/calibration";
+import { displayScore } from "@/lib/calibration";
 import {
   measurementsToPromptText,
   sanitizeMeasurements,
@@ -8,6 +8,7 @@ import {
 } from "@/lib/measurements";
 import {
   MIN_CONFIDENCE,
+  rawComposite,
   RetakeRequired,
   TRAIT_KEYS,
   type Rating,
@@ -389,6 +390,7 @@ export async function scoreAllTraits(
   sideImageBase64: string,
   profile: AnalysisProfile | null = null,
   measurements: FaceMeasurements | null = null,
+  landmarks?: unknown,
 ): Promise<ScoredAnalysis> {
   const raw = await scoreTraitsRaw(
     frontImageBase64,
@@ -396,11 +398,23 @@ export async function scoreAllTraits(
     profile,
     measurements,
   );
-  const composite = computeComposite(
-    raw.traits,
-    raw.overallImpression,
-    raw.ranking,
-  );
+  // Run all review and visibility checks before attempting a visual estimate.
+  // A missing mesh or unavailable encoder must leave the original scan usable.
+  let prediction = rawComposite(raw.traits, raw.overallImpression, raw.ranking);
+  if (process.env.FACESCAN_HYBRID_KEY && process.env.FACESCAN_GEOMETRY !== "off") {
+    if (Array.isArray(landmarks) && landmarks.length === 936) {
+      try {
+        const { hybridScore } = await import("@/lib/hybrid/encoder");
+        prediction = await hybridScore(frontImageBase64, landmarks, prediction);
+        console.info("FaceScan hybrid v2 applied");
+      } catch (error) {
+        console.warn("FaceScan visual fallback", error instanceof Error ? error.name : "Unknown");
+      }
+    } else {
+      console.info("FaceScan visual fallback: missing mesh");
+    }
+  }
+  const composite = displayScore(prediction);
   const geometryUsed = activeMeasurements(measurements) !== null;
 
   const traits = Object.fromEntries(

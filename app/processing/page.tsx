@@ -90,6 +90,7 @@ export default function ProcessingPage() {
             sideImage: input.sideBase64,
             profile: input.profile,
             measurements,
+            landmarks: face.landmarks?.slice(0, 468).flatMap(({ x, y }) => [x, y]),
           }),
         }).then(async (response) => {
           if (response.status === 413) {

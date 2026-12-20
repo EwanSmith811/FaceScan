@@ -34,3 +34,23 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Optional server assets
+
+Production uses the sensitive `FACESCAN_HYBRID_KEY` variable at build time and
+runtime. Keep it out of public variables and source control. Local development
+without the key uses the standard review. With the key configured in
+`.env.local`, run `node scripts/prepare-encoder.mjs` before `npm run dev`.
+The production build downloads and verifies the pinned encoder automatically.
+Keep the sealed parameters in `models/`, outside `public/`. Repack a private
+fit with `python scripts/pack-hybrid.py <fit-directory>` using NumPy,
+cryptography and the matching key in the shell environment.
+
+### Data credits
+
+The fitted parameters use [SCUT-FBP5500](https://github.com/HCIILAB/SCUT-FBP5500-Database-Release),
+[MEBeauty](https://github.com/fbplab/MEBeauty-database), and the
+[Face Research Lab London Set](https://figshare.com/articles/dataset/Face_Research_Lab_London_Set/5047666/5)
+by Lisa DeBruine and Benedict Jones ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+London photos were aligned and the ratings rescaled. The research datasets
+have separate terms. Check your own permissions before reuse.

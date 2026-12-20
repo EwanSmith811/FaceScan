@@ -142,9 +142,8 @@ export default function ResultsPage() {
       <div className="relative z-10">
         <CompositeScore score={currentResult.composite} />
         <p className="mx-auto mb-8 max-w-md px-6 text-center text-sm text-zinc-400">
-          This subjective score combines both views and the visible traits.
-          A separate front-view estimate and reliable facial measurements can
-          refine it. Partial views carry less weight.
+          This score is subjective. Lighting, expression and camera angle
+          can change the result.
         </p>
       </div>
 
