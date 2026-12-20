@@ -1,4 +1,5 @@
 import { calibrateScore } from "@/lib/calibration";
+import { adjustRanking, type RankingSignals } from "@/lib/front-ranking";
 import type { AnalysisProfile } from "@/lib/session";
 
 const TRAIT_WEIGHTS = {
@@ -65,6 +66,7 @@ export class RetakeRequired extends Error {
 export function rawComposite(
   traits: Record<TraitKey, Rating>,
   overallImpression: number,
+  ranking?: RankingSignals,
 ): number {
   let weighted = 0;
   let totalWeight = 0;
@@ -80,14 +82,26 @@ export function rawComposite(
   if (visible < 6) throw new RetakeRequired();
 
   const features = weighted / totalWeight;
-  return HOLISTIC_WEIGHT * overallImpression + (1 - HOLISTIC_WEIGHT) * features;
+  const base =
+    HOLISTIC_WEIGHT * overallImpression + (1 - HOLISTIC_WEIGHT) * features;
+  if (!ranking) return base;
+  const clear = [
+    traits.eyeAreaHarmony,
+    traits.jawline,
+    traits.cheekbone,
+    traits.facialThirds,
+  ].every(
+    ({ score, confidence }) => score !== null && confidence >= CLEAR_VIEW,
+  );
+  return adjustRanking(base, ranking, clear);
 }
 
 export function computeComposite(
   traits: Record<TraitKey, Rating>,
   overallImpression: number,
+  ranking?: RankingSignals,
 ): number {
-  return calibrateScore(rawComposite(traits, overallImpression));
+  return calibrateScore(rawComposite(traits, overallImpression, ranking));
 }
 
 export function mergeResults(

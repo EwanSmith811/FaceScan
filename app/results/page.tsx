@@ -142,8 +142,9 @@ export default function ResultsPage() {
       <div className="relative z-10">
         <CompositeScore score={currentResult.composite} />
         <p className="mx-auto mb-8 max-w-md px-6 text-center text-sm text-zinc-400">
-          A subjective AI rating of these photos. The overall impression counts
-          for 55% and visible traits for 45%. A partial view carries less weight.
+          This subjective score combines both views and the visible traits.
+          A separate front-view estimate and reliable facial measurements can
+          refine it. Partial views carry less weight.
         </p>
       </div>
 

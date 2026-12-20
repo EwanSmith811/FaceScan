@@ -108,7 +108,7 @@ async function runCase(
     );
     const rawVector = TRAIT_KEYS.map((key) => raw.traits[key].score);
     rawScores.push([...rawVector, raw.overallImpression]);
-    const blended = rawComposite(raw.traits, raw.overallImpression);
+    const blended = rawComposite(raw.traits, raw.overallImpression, raw.ranking);
     rawComposites.push(blended);
     calibratedComposites.push(calibrateScore(blended));
   }

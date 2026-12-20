@@ -6,6 +6,14 @@ export interface FaceMeasurements {
   yawImbalance: number;
   canthalTiltDegrees: number;
   noseWidthRatio: number;
+  proportions?: FrontProportions;
+}
+
+export interface FrontProportions {
+  eyeOpening: number;
+  jawToCheek: number;
+  midToLower: number;
+  eyeToFace: number;
 }
 
 type Point = { x: number; y: number };
@@ -16,6 +24,15 @@ function distance(a: Point, b: Point): number {
 
 function midpoint(a: Point, b: Point): Point {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function sanitizeProportions(input: unknown): FrontProportions | undefined {
+  if (!input || typeof input !== "object") return;
+  const { eyeOpening, jawToCheek, midToLower, eyeToFace } =
+    input as FrontProportions;
+  const values = [eyeOpening, jawToCheek, midToLower, eyeToFace];
+  if (!values.every((x) => Number.isFinite(x) && x > 0 && x < 2)) return;
+  return { eyeOpening, jawToCheek, midToLower, eyeToFace };
 }
 
 // Only accept well-aligned front views. A rejected measurement still allows
@@ -44,7 +61,9 @@ export function sanitizeMeasurements(input: unknown): FaceMeasurements | null {
     return null;
   }
 
+  const proportions = sanitizeProportions(m.proportions);
   return {
+    ...(proportions && { proportions }),
     version: 2,
     rollDegrees: Number(rollDegrees.toFixed(1)),
     yawImbalance: Number(yawImbalance.toFixed(3)),
@@ -108,7 +127,29 @@ export function computeFrontMeasurements(
     return (Math.atan2(dy * cos - dx * sin, span) * 180) / Math.PI;
   }
 
+  // A missing extra landmark disables only the optional ranking correction.
+  function span(i: number, j: number) {
+    const a = landmarks[i];
+    const b = landmarks[j];
+    if (
+      !a ||
+      !b ||
+      ![a.x, a.y, b.x, b.y].every((v) => v >= 0 && v <= 1 && Number.isFinite(v))
+    ) {
+      return NaN;
+    }
+    return Math.hypot((a.x - b.x) * width, (a.y - b.y) * height);
+  }
+  const cheekWidth = span(234, 454);
+  const proportions = {
+    eyeOpening: (span(159, 145) + span(386, 374)) / (2 * eyeSpacing),
+    jawToCheek: span(172, 397) / cheekWidth,
+    midToLower: span(168, 2) / span(2, 152),
+    eyeToFace: (span(33, 133) + span(263, 362)) / (2 * cheekWidth),
+  };
+
   return sanitizeMeasurements({
+    proportions,
     version: 2,
     rollDegrees: (Math.atan2(sin, cos) * 180) / Math.PI,
     yawImbalance: Math.abs(Math.log(rightSpan / leftSpan)),

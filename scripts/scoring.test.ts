@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { rankAgreement } from "./ranking";
 import { POST } from "../app/api/analyze/route";
+import { adjustRanking, geometryAdjustment } from "../lib/front-ranking";
 import { getTopPriorities } from "../lib/advice-library";
 import { anchors } from "../lib/calibration-anchors.json";
 import { calibrateScore } from "../lib/calibration";
@@ -190,6 +191,7 @@ test.beforeEach(() => {
     ...originalEnv,
     OPENAI_API_KEY: "offline-test",
     FACESCAN_GEOMETRY: "on",
+    FACESCAN_RANKING: "off",
     FACESCAN_OPENAI_MODEL: "",
   };
 });
@@ -296,4 +298,120 @@ test("route rejects malformed and duplicate uploads, requests a retake, and fail
   const response = await post("/9j/AA==", "/9j/AQ==");
   assert.equal(response.status, 200);
   assert.equal((await response.json()).composite, 6);
+});
+
+const typical = {
+  eyeOpening: 0.15925,
+  jawToCheek: 0.79425,
+  midToLower: 0.71248,
+  eyeToFace: 0.19906,
+};
+
+test("front ratios use pixels at any resolution and roll, and tolerate missing points", () => {
+  for (const [w, h, angle] of [
+    [800, 1600, 9],
+    [1600, 800, -9],
+    [800, 800, 0],
+  ]) {
+    const pts = landmarks(w, h, angle);
+    const rad = (angle * Math.PI) / 180;
+    for (const [i, x, y] of [
+      [159, -100, -26],
+      [145, -100, 6],
+      [386, 100, -26],
+      [374, 100, 6],
+      [172, -160, 100],
+      [397, 160, 100],
+      [168, 0, 0],
+      [2, 0, 105],
+      [152, 0, 255],
+    ]) {
+      pts[i] = {
+        x: 0.5 + (x * Math.cos(rad) - y * Math.sin(rad)) / w,
+        y: 0.5 + (x * Math.sin(rad) + y * Math.cos(rad)) / h,
+      };
+    }
+    const m = computeFrontMeasurements(pts, w, h);
+    assert.ok(m?.proportions);
+    assert.ok(Math.abs(m.proportions.eyeOpening - 0.16) < 1e-8);
+    assert.ok(Math.abs(m.proportions.jawToCheek - 0.8) < 1e-8);
+    assert.ok(Math.abs(m.proportions.midToLower - 0.7) < 1e-8);
+    assert.ok(
+      Math.abs(m.proportions.eyeToFace - Math.hypot(100, 10) / 400) < 1e-8,
+    );
+    pts[152].x = NaN;
+    const partial = computeFrontMeasurements(pts, w, h);
+    assert.equal(partial?.proportions, undefined);
+    assert.equal(partial?.canthalTiltDegrees, 5.7);
+    assert.equal(
+      sanitizeMeasurements({
+        ...m,
+        proportions: { ...typical, eyeOpening: "0.3" },
+      })?.proportions,
+      undefined,
+    );
+  }
+});
+
+test("geometry is bounded, rejects outliers and requires clear traits", () => {
+  assert.equal(geometryAdjustment(typical), 0);
+  assert.equal(geometryAdjustment({ ...typical, eyeToFace: NaN }), 0);
+  assert.equal(geometryAdjustment({ ...typical, midToLower: 1.9 }), 0);
+  const proportions = {
+    eyeOpening: 0.2,
+    jawToCheek: 0.75,
+    midToLower: 0.85,
+    eyeToFace: 0.23,
+  };
+  assert.equal(geometryAdjustment(proportions), 0.25);
+  const signals = { frontMean: null, proportions };
+  const traits = ratings(6);
+  assert.equal(computeComposite(traits, 6, signals), 7.5);
+  traits.jawline.confidence = 0.7;
+  assert.equal(computeComposite(traits, 6, signals), 7);
+  assert.equal(adjustRanking(6, { frontMean: 3.36 }, true), 6);
+  assert.equal(adjustRanking(6, { frontMean: Infinity }, true), 6);
+});
+
+test("front-only review runs once even if main review retries and never receives profile or side", async () => {
+  delete process.env.FACESCAN_RANKING;
+  const requests = mockReviews([{}, { mean: 3.86 }, validReview()]);
+  const scored = await scoreAllTraits("front", "side", {
+    rubric: "male",
+    ageBand: "25-34",
+  });
+  assert.equal(requests.length, 3);
+  const front = JSON.parse(requests[1]);
+  assert.equal(front.store, false);
+  assert.equal(front.model, "gpt-6-luna");
+  assert.equal(front.messages.length, 2);
+  assert.deepEqual(front.messages[1].content, [
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,front" } },
+  ]);
+  assert.doesNotMatch(requests[1], /25-34|Calibration context|base64,side/);
+  assert.equal(scored.composite, calibrateScore(6 - 0.55 * 0.5 + 0.45 * 0.6));
+  assert.equal(scored.traits.skin.score, 6);
+  process.env.FACESCAN_OPENAI_MODEL = "gpt-4.1";
+  const legacy = mockReviews([validReview()]);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+  assert.equal(legacy.length, 1);
+});
+
+test("optional review fails soft and never overrides a retake", async () => {
+  delete process.env.FACESCAN_RANKING;
+  for (const value of ["{", {}, { mean: "4" }, { mean: null }, { mean: 5.1 }]) {
+    const requests = mockReviews([validReview(), value]);
+    assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+    assert.equal(requests.length, 2);
+  }
+  mockReviews([{ retake: true }, { mean: 4.2 }]);
+  await assert.rejects(scoreAllTraits("front", "side"), RetakeRequired);
+  const ok = validReview();
+  globalThis.fetch = async (_, options) => {
+    if (options?.signal) throw new Error("Network unavailable");
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify(ok) } }],
+    });
+  };
+  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
 });
