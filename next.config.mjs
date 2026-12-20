@@ -5,7 +5,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
       "/api/analyze": [
         ...(process.env.FACESCAN_HYBRID_KEY
-          ? ["./models/dino.onnx", "./models/hybrid-v2.enc"]
+          ? ["./models/farl.onnx", "./models/hybrid-v3.enc"]
           : []),
         "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/onnxruntime_binding.node",
         "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1",

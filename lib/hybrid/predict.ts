@@ -144,10 +144,10 @@ export function blend(
 let cached: ReturnType<typeof unpack> | undefined;
 export function predict(x: Float32Array, luna: number) {
   if (!cached) {
-    const buffer = readFileSync(join(process.cwd(), "models", "hybrid-v2.enc"));
+    const buffer = readFileSync(join(process.cwd(), "models", "hybrid-v3.enc"));
     const key = Buffer.from(process.env.FACESCAN_HYBRID_KEY || "", "base64");
     const dec = createDecipheriv("aes-256-gcm", key, buffer.subarray(0, 12));
-    dec.setAAD(Buffer.from("facescan-hybrid-v2"));
+    dec.setAAD(Buffer.from("facescan-hybrid-v3"));
     dec.setAuthTag(buffer.subarray(-16));
     const raw = Buffer.concat([
       dec.update(buffer.subarray(12, -16)),

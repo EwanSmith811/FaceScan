@@ -41,7 +41,13 @@ Production uses the sensitive `FACESCAN_HYBRID_KEY` variable at build time and
 runtime. Keep it out of public variables and source control. Local development
 without the key uses the standard review. With the key configured in
 `.env.local`, run `node scripts/prepare-encoder.mjs` before `npm run dev`.
-The production build downloads and verifies the pinned encoder automatically.
+Use Node 24 or newer for builds with the hybrid enabled. The build verifies
+the [pinned FaRL checkpoint](https://huggingface.co/Green-Sky/FaRL-Base-Patch16-LAIONFace20M-ep64/tree/660bf20b4a48a1055aec17c9e07dbd26f5cc039f)
+and converts only its vision tower to ONNX. It checks the resulting digest
+and runs a local inference check before packaging. No scans contact the model host.
+The [FaRL encoder](https://github.com/FacePerceiver/FaRL) is frozen. Hybrid v3
+uses the two regression ensembles and their matching routing parameters.
+On a refit, validate and refresh the reference output in scripts/verify-hybrid.ts.
 Keep the sealed parameters in `models/`, outside `public/`. Repack a private
 fit with `python scripts/pack-hybrid.py <fit-directory>` using NumPy,
 cryptography and the matching key in the shell environment.

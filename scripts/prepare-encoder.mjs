@@ -1,22 +1,24 @@
 // Download the public encoder once at build time. Scans never contact the model host.
 import { createHash } from "node:crypto";
 import {
-  createWriteStream,
+  writeFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
 } from "node:fs";
-import { pipeline } from "node:stream/promises";
+import { visionGraph } from "./farl-graph.mjs";
 import nextEnv from "@next/env";
 
 nextEnv.loadEnvConfig(process.cwd());
-const path = "models/dino.onnx";
+const path = "models/farl.onnx";
 const url =
-  "https://huggingface.co/onnx-community/dinov2-base/resolve/31ef06cac16d5d301c5930d147002a058c85a5e4/onnx/model_fp16.onnx";
+  "https://huggingface.co/Green-Sky/FaRL-Base-Patch16-LAIONFace20M-ep64/resolve/660bf20b4a48a1055aec17c9e07dbd26f5cc039f/model.safetensors";
+const sourceDigest =
+  "9a7b6d897d6b6261a7ba9ec0543666eff7abe7d77b7b2ec5a32c5d52bf4e3750";
 const digest =
-  "87c29ffe2530f7178896569f1f16c1c43037c78bda553ba8eb64d17b38b3ce29";
+  "545e832e19f63633ff39218829e0337bc1af4b4732970cf0361caf97dec961d7";
 const valid = (file) =>
   existsSync(file) &&
   createHash("sha256").update(readFileSync(file)).digest("hex") === digest;
@@ -31,7 +33,10 @@ if (process.env.FACESCAN_HYBRID_KEY && !valid(path)) {
       });
       if (!res.ok || !res.body)
         throw new Error("Encoder download failed " + res.status);
-      await pipeline(res.body, createWriteStream(temp));
+      const source = Buffer.from(await res.arrayBuffer());
+      if (createHash("sha256").update(source).digest("hex") !== sourceDigest)
+        throw new Error("FaRL source digest mismatch");
+      writeFileSync(temp, visionGraph(source));
       if (!valid(temp)) throw new Error("Encoder digest mismatch");
       renameSync(temp, path);
       break;

@@ -430,7 +430,7 @@ export async function scoreAllTraits(
       try {
         const { hybridScore } = await import("@/lib/hybrid/encoder");
         prediction = await hybridScore(frontImageBase64, landmarks, prediction);
-        console.info("FaceScan hybrid v2 applied");
+        console.info("FaceScan hybrid v3 applied");
       } catch (error) {
         console.warn("FaceScan visual fallback", error instanceof Error ? error.name : "Unknown");
       }

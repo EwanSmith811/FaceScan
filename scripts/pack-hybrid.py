@@ -1,4 +1,4 @@
-"""Repackage a private hybrid v2 fit. Requires NumPy and cryptography."""
+"""Repackage the private FaRL regression fit. Requires NumPy and cryptography."""
 import base64
 import os
 import sys
@@ -8,7 +8,7 @@ import numpy as np
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 fit = Path(sys.argv[1])
-out = Path(__file__).resolve().parents[1] / "models" / "hybrid-v2.enc"
+out = Path(__file__).resolve().parents[1] / "models" / "hybrid-v3.enc"
 data = bytearray()
 
 
@@ -22,8 +22,8 @@ def append(file, **fields):
 
 
 append("router", direction=(1536,), lo=(), hi=())
-for prefix in ("crop", "fold"):
-    append("crop_standardize" if prefix == "crop" else "standardize",
+for prefix in ("plain_special", "plain_pool"):
+    append(f"{prefix}_norm",
            mu=(2498,), sd=(2498,))
     for seed in (13, 107, 317):
         append(f"{prefix}_{seed}", W=(2498, 96), b=(96,), v=(96,),
@@ -34,4 +34,4 @@ if len(key) != 32:
     raise ValueError("Expected a 32-byte key")
 nonce = os.urandom(12)
 out.parent.mkdir(exist_ok=True)
-out.write_bytes(nonce + AESGCM(key).encrypt(nonce, bytes(data), b"facescan-hybrid-v2"))
+out.write_bytes(nonce + AESGCM(key).encrypt(nonce, bytes(data), b"facescan-hybrid-v3"))

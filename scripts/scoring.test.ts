@@ -165,7 +165,7 @@ function validReview() {
     ]),
   );
   return {
-    traits,
+    traits: traits as Record<TraitKey, (typeof traits)[string]>,
     overallImpression: { bucket: "average", score: 5.5, evidence: "Balanced." },
     summary: "Test assessment.",
   };
@@ -294,7 +294,7 @@ test("server applies the display adjustment once, after scoring, to visible numb
   }));
   assert.equal(response.status, 200);
   const result = await response.json();
-  const raw = rawComposite(review.traits as Record<TraitKey, Rating>, 5.5, { frontMean: 3 });
+  const raw = rawComposite(review.traits, 5.5, { frontMean: 3 });
   assert.equal(result.composite, Math.round((raw + 0.3) * 10) / 10);
   assert.equal(result.overallImpression, 5.8);
   assert.equal(result.traits.skin.score, 1.5);

@@ -5,7 +5,9 @@ import { features, predict } from "./predict";
 const CROP = 350,
   SIDE = 224,
   AREA = SIDE * SIDE,
-  WIDTH = 768;
+  WIDTH = 768,
+  PATCHES = (SIDE / 16) ** 2,
+  TOKENS = PATCHES + 1;
 
 // Only the existing detector's normalized x,y pairs are accepted. Never
 // accept a model score or an embedding supplied by the browser.
@@ -90,10 +92,11 @@ export function align(rgb: Buffer, w: number, h: number, p: Float64Array) {
 let session: Promise<InferenceSession> | undefined;
 
 export async function encode(rgb: Buffer) {
+  if (rgb.length !== 3 * AREA) throw new Error("Invalid encoder input");
   const ort = await import("onnxruntime-node");
   if (!session) {
     session = ort.InferenceSession.create(
-      join(process.cwd(), "models", "dino.onnx"),
+      join(process.cwd(), "models", "farl.onnx"),
       {
         executionProviders: ["cpu"],
         intraOpNumThreads: 1,
@@ -110,8 +113,8 @@ export async function encode(rgb: Buffer) {
   const model = await session;
   const input = new Float32Array(6 * AREA);
   for (let c = 0; c < 3; c++) {
-    const mean = [0.485, 0.456, 0.406][c],
-      sd = [0.229, 0.224, 0.225][c];
+    const mean = [0.48145466, 0.4578275, 0.40821073][c],
+      sd = [0.26862954, 0.26130258, 0.27577711][c];
     for (let j = 0; j < AREA; j++) {
       const value = (rgb[3 * j + c] / 255 - mean) / sd;
       input[c * AREA + j] = value;
@@ -123,17 +126,20 @@ export async function encode(rgb: Buffer) {
     { pixel_values: tensor },
     ["last_hidden_state"],
   );
-  if (output.type !== "float32" || output.dims.join() !== "2,257,768")
+  if (
+    output.type !== "float32" ||
+    output.dims.join() !== `2,${TOKENS},${WIDTH}`
+  )
     throw new Error("Unexpected encoder output");
   const data = output.data as Float32Array;
   const vector = new Float32Array(WIDTH * 2);
   // Average both views, keeping the CLS token and pooled patch tokens separate.
   for (let view = 0; view < 2; view++) {
-    const start = view * 257 * WIDTH;
+    const start = view * TOKENS * WIDTH;
     for (let k = 0; k < WIDTH; k++) vector[k] += data[start + k] / 2;
-    for (let token = 1; token <= 256; token++) {
+    for (let token = 1; token <= PATCHES; token++) {
       for (let k = 0; k < WIDTH; k++)
-        vector[WIDTH + k] += data[start + token * WIDTH + k] / 512;
+        vector[WIDTH + k] += data[start + token * WIDTH + k] / (2 * PATCHES);
     }
   }
   return vector;

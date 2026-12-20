@@ -39,4 +39,4 @@ next-env.d.ts
 
 # Only sealed research parameters belong in source control.
 /models/*
-!/models/hybrid-v2.enc
+!/models/hybrid-v3.enc
