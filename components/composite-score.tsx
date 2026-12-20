@@ -16,7 +16,7 @@ function getInterpretation(score: number) {
   if (score >= 7.7) {
     return { className: "bg-green-950 text-green-400", label: "Touse Mogger" };
   }
-  if (score >= 6.7) {
+  if (score >= 7.0) {
     return {
       className: "bg-amber-950 text-amber-500",
       label: "Chad",
