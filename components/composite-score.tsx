@@ -23,7 +23,7 @@ function getInterpretation(score: number) {
     };
   }
   if (score >= 6.0) {
-    return { className: "bg-zinc-800 text-zinc-300", label: "Mogs Chuds" };
+    return { className: "bg-zinc-800 text-zinc-300", label: "Mid Tier Normie" };
   }
   if (score >= 5.3) {
     return {
