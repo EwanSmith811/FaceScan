@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { rankAgreement } from "./ranking";
 import { POST } from "../app/api/analyze/route";
 import { getTopPriorities } from "../lib/advice-library";
 import { anchors } from "../lib/calibration-anchors.json";
@@ -18,6 +19,16 @@ import {
   type Rating,
   type TraitKey,
 } from "../lib/merge-results";
+
+test("rank agreement skips panel ties and counts app ties separately", () => {
+  const result = rankAgreement([1, 2, 2, 3], [6, 7, 8, 7]);
+  assert.equal(result.total, 5);
+  assert.equal(result.agreed, 3);
+  assert.equal(result.tied, 1);
+  assert.equal(result.reversed, 1);
+  assert.equal(result.rho, 0.5);
+  assert.equal(rankAgreement([1, 2], [7, 7]).rho, null);
+});
 
 function landmarks(width: number, height: number, degrees = 0, noseOffset = 0) {
   const radians = (degrees * Math.PI) / 180;
@@ -107,8 +118,8 @@ function ratings(score: number) {
 
 test("friendly scale has a middle band, two tails and no rank reversals", () => {
   assert.deepEqual(
-    [1, 4.5, 5.5, 7.2, 10].map(calibrateScore),
-    [4, 6, 6.8, 8, 10],
+    [1, 4.5, 5.5, 6, 6.5, 7.5, 10].map(calibrateScore),
+    [4, 5.2, 6, 7, 8, 8.8, 10],
   );
   assert.ok(
     anchors.every(
@@ -179,11 +190,35 @@ test.beforeEach(() => {
     ...originalEnv,
     OPENAI_API_KEY: "offline-test",
     FACESCAN_GEOMETRY: "on",
+    FACESCAN_OPENAI_MODEL: "",
   };
 });
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
   process.env = originalEnv;
+});
+
+test("Luna sends both views in order and the older model override still works", async () => {
+  const requests = mockReviews([validReview(), validReview()]);
+  await scoreAllTraits("front", "side");
+  const luna = JSON.parse(requests[0]);
+  assert.equal(luna.model, "gpt-6-luna");
+  assert.equal(luna.reasoning_effort, "none");
+  assert.equal(luna.temperature, undefined);
+  assert.equal(luna.max_completion_tokens, 2600);
+  assert.equal(luna.max_tokens, undefined);
+  assert.equal(luna.response_format.type, "json_object");
+  assert.deepEqual(luna.messages[1].content.slice(1), [
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,front" } },
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,side" } },
+  ]);
+
+  process.env.FACESCAN_OPENAI_MODEL = "gpt-4.1";
+  await scoreAllTraits("front", "side");
+  const legacy = JSON.parse(requests[1]);
+  assert.equal(legacy.model, "gpt-4.1");
+  assert.equal(legacy.temperature, 0);
+  assert.equal(legacy.reasoning_effort, undefined);
 });
 
 test("malformed, missing, null, contradictory and mistyped ratings retry once, then fail", async () => {
@@ -206,7 +241,7 @@ test("malformed, missing, null, contradictory and mistyped ratings retry once, t
     assert.equal(requests.length, 2);
   }
   const requests = mockReviews(["{", review]);
-  assert.equal((await scoreAllTraits("front", "side")).composite, 6.8);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
   assert.equal(requests.length, 2);
 });
 
@@ -221,7 +256,7 @@ test("hidden traits have no score, advice or priority and geometry labels match 
   const hints = computeFrontMeasurements(landmarks(800, 800), 800, 800);
   const requests = mockReviews([review, review]);
   const result = await scoreAllTraits("front", "side", null, hints);
-  assert.equal(result.composite, 6.8);
+  assert.equal(result.composite, 6);
   assert.equal(result.traits.hair.score, null);
   assert.equal(result.traits.hair.tip, "");
   assert.ok(
@@ -260,5 +295,5 @@ test("route rejects malformed and duplicate uploads, requests a retake, and fail
   assert.equal((await post("/9j/AA==", "/9j/AQ==")).status, 502);
   const response = await post("/9j/AA==", "/9j/AQ==");
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).composite, 6.8);
+  assert.equal((await response.json()).composite, 6);
 });

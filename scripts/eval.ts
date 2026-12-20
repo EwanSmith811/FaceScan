@@ -30,6 +30,7 @@ import { scoreTraitsRaw } from "../lib/llm-scoring";
 import { rawComposite, TRAIT_KEYS } from "../lib/merge-results";
 import { sanitizeMeasurements, type FaceMeasurements } from "../lib/measurements";
 import type { AnalysisProfile } from "../lib/session";
+import { rankAgreement } from "./ranking";
 
 const EXAMPLE_MANIFEST = `{
   "cases": [
@@ -70,46 +71,6 @@ function stddev(values: number[]): number {
   return Math.sqrt(
     values.reduce((sum, v) => sum + (v - m) ** 2, 0) / (values.length - 1),
   );
-}
-
-function ranks(values: number[]): number[] {
-  const indexed = values.map((value, index) => ({ value, index }));
-  indexed.sort((a, b) => a.value - b.value);
-  const result = new Array<number>(values.length);
-  let i = 0;
-
-  while (i < indexed.length) {
-    let j = i;
-    while (j + 1 < indexed.length && indexed[j + 1].value === indexed[i].value) {
-      j += 1;
-    }
-    const averageRank = (i + j) / 2 + 1;
-    for (let k = i; k <= j; k += 1) {
-      result[indexed[k].index] = averageRank;
-    }
-    i = j + 1;
-  }
-
-  return result;
-}
-
-function spearman(a: number[], b: number[]): number {
-  const ra = ranks(a);
-  const rb = ranks(b);
-  const ma = mean(ra);
-  const mb = mean(rb);
-  let numerator = 0;
-  let denomA = 0;
-  let denomB = 0;
-
-  for (let i = 0; i < ra.length; i += 1) {
-    numerator += (ra[i] - ma) * (rb[i] - mb);
-    denomA += (ra[i] - ma) ** 2;
-    denomB += (rb[i] - mb) ** 2;
-  }
-
-  const denominator = Math.sqrt(denomA * denomB);
-  return denominator === 0 ? 0 : numerator / denominator;
 }
 
 function quantile(sorted: number[], p: number): number {
@@ -245,19 +206,25 @@ async function main(): Promise<void> {
   console.log(`min ${Math.min(...composites).toFixed(2)}  max ${Math.max(...composites).toFixed(2)}  mean ${mean(composites).toFixed(2)}  sd ${stddev(composites).toFixed(2)}`);
 
   const inRange = composites.filter((score) => score >= 6 && score <= 8).length;
-  console.log(`In the 6–8 band: ${inRange}/${composites.length} cases`);
+  const percent = ((100 * inRange) / composites.length).toFixed(1);
+  console.log(`In the 6–8 band: ${inRange}/${composites.length} cases (${percent}%)`);
 
   const withTruth = results.filter((r) =>
     r.groundTruth !== null && r.groundTruth >= 1 && r.groundTruth <= 10,
   );
 
   if (withTruth.length >= 5) {
-    const rho = spearman(
-      withTruth.map((r) => mean(r.calibratedComposites)),
+    const { rho, agreed, tied, reversed, total } = rankAgreement(
       withTruth.map((r) => r.groundTruth as number),
+      // Repeats average tenths. Equal means should stay tied after addition.
+      withTruth.map((r) => Number(mean(r.calibratedComposites).toFixed(10))),
     );
     console.log(`\n=== Rank correlation vs ground truth (n=${withTruth.length}) ===`);
-    console.log(`Spearman rho: ${rho.toFixed(3)}  (target >= 0.8)`);
+    console.log(`Spearman rho: ${rho?.toFixed(3) ?? "undefined (constant ranks)"}`);
+    if (total) {
+      const rate = ((100 * agreed) / total).toFixed(1);
+      console.log(`Pairs with distinct references: ${total} | ${agreed} agreed (${rate}%), ${tied} tied, ${reversed} reversed`);
+    }
   } else {
     console.log("\n(Fewer than 5 cases with groundTruth — skipping rank correlation.)");
   }

@@ -31,7 +31,7 @@ const TRAIT_LABELS: Record<TraitKey, string> = {
   noseHarmony: "Nose Harmony",
 };
 
-const DEFAULT_MODEL = "gpt-4.1";
+const DEFAULT_MODEL = "gpt-6-luna";
 
 type BucketKey =
   | "severely_weak"
@@ -243,6 +243,7 @@ async function requestScores(
     userTextSections.push(measurementsToPromptText(measurements));
   }
 
+  const model = process.env.FACESCAN_OPENAI_MODEL || DEFAULT_MODEL;
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -250,9 +251,11 @@ async function requestScores(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.FACESCAN_OPENAI_MODEL || DEFAULT_MODEL,
-      temperature: 0,
-      max_tokens: 2600,
+      model,
+      ...(model.startsWith("gpt-6")
+        ? { reasoning_effort: "none" }
+        : { temperature: 0 }),
+      max_completion_tokens: 2600,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
