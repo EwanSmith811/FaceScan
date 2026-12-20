@@ -19,17 +19,20 @@ const EMPTY_FACE: FrontFaceData = {
 // Landmark extraction is best-effort: any failure (no face, WASM load error,
 // timeout) falls back to an LLM-only scan and a mesh-free overlay.
 async function tryExtractFace(frontBase64: string): Promise<FrontFaceData> {
+  let timeout: number | undefined;
   try {
     const { extractFrontFace } = await import("@/lib/landmarks");
 
     return await Promise.race([
       extractFrontFace(frontBase64),
       new Promise<FrontFaceData>((resolve) => {
-        window.setTimeout(() => resolve(EMPTY_FACE), GEOMETRY_TIMEOUT_MS);
+        timeout = window.setTimeout(() => resolve(EMPTY_FACE), GEOMETRY_TIMEOUT_MS);
       }),
     ]);
   } catch {
     return EMPTY_FACE;
+  } finally {
+    window.clearTimeout(timeout);
   }
 }
 
@@ -67,16 +70,20 @@ export default function ProcessingPage() {
       return;
     }
 
+    const controller = new AbortController();
+    const { signal } = controller;
     setFrontImage(input.frontBase64);
 
     const run = async () => {
       try {
         const face = await tryExtractFace(input.frontBase64);
+        if (signal.aborted) return;
         setFaceData(face);
         const measurements = face.measurements;
 
         const scored = await fetch("/api/analyze", {
           method: "POST",
+          signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             frontImage: input.frontBase64,
@@ -85,6 +92,9 @@ export default function ProcessingPage() {
             measurements,
           }),
         }).then(async (response) => {
+          if (response.status === 413) {
+            throw new Error("The photos are too large. Please try smaller copies.");
+          }
           const data = (await response.json()) as
             | ScoredAnalysis
             | AnalyzeErrorResponse;
@@ -115,6 +125,7 @@ export default function ProcessingPage() {
           return data as ScoredAnalysis;
         });
 
+        if (signal.aborted) return;
         const result = mergeResults(scored, {
           frontBase64: input.frontBase64,
           sideBase64: input.sideBase64,
@@ -124,6 +135,7 @@ export default function ProcessingPage() {
         clearInput();
         router.replace("/results");
       } catch (nextError) {
+        if (signal.aborted) return;
         setError(
           nextError instanceof Error ? nextError.message : "Analysis failed",
         );
@@ -131,6 +143,7 @@ export default function ProcessingPage() {
     };
 
     void run();
+    return () => controller.abort();
   }, [router]);
 
   if (error) {
@@ -138,7 +151,10 @@ export default function ProcessingPage() {
       <div className="fixed inset-0 flex flex-col items-center justify-center gap-6 bg-zinc-950">
         <p className="max-w-xs text-center text-sm text-red-400">{error}</p>
         <button
-          onClick={() => router.replace("/upload")}
+          onClick={() => {
+            clearInput();
+            router.replace("/upload");
+          }}
           className="rounded-lg bg-zinc-800 px-6 py-3 text-sm text-white transition-all hover:bg-zinc-700"
           type="button"
         >

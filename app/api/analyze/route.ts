@@ -1,4 +1,5 @@
-import { scoreAllTraits } from "@/lib/llm-scoring";
+import { InvalidAnalysis, scoreAllTraits } from "@/lib/llm-scoring";
+import { RetakeRequired } from "@/lib/merge-results";
 import { sanitizeMeasurements } from "@/lib/measurements";
 import type { AnalysisAgeBand, AnalysisRubric } from "@/lib/session";
 
@@ -24,7 +25,7 @@ const MAX_BODY_BYTES = 50 * MEGABYTE;
 const MAX_IMAGE_BYTES = 20 * MEGABYTE;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 8;
-const BASE64_PATTERN = /^[A-Za-z0-9+/=]+$/;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const VALID_RUBRICS = new Set<AnalysisRubric>(["male", "female", "universal"]);
 const VALID_AGE_BANDS = new Set<AnalysisAgeBand>([
   "18-24",
@@ -114,7 +115,11 @@ function validateImagePayload(image: string | undefined): string | null {
 
   const normalized = image.trim();
 
-  if (!normalized || !BASE64_PATTERN.test(normalized)) {
+  if (
+    !normalized.startsWith("/9j/") ||
+    normalized.length % 4 !== 0 ||
+    !BASE64_PATTERN.test(normalized)
+  ) {
     return "Invalid image payload";
   }
 
@@ -190,9 +195,12 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
-    const body = (await req.json()) as AnalyzeRequestBody;
-    const frontImage = body.frontImage?.trim();
-    const sideImage = body.sideImage?.trim();
+    const body: AnalyzeRequestBody | null = await req.json().catch(() => null);
+    if (typeof body?.frontImage !== "string" || typeof body.sideImage !== "string") {
+      return Response.json({ error: "Please provide two photos." }, { status: 400 });
+    }
+    const frontImage = body.frontImage.trim();
+    const sideImage = body.sideImage.trim();
     const profile = validateProfile(body.profile);
     const measurements = sanitizeMeasurements(body.measurements);
     const frontError = validateImagePayload(frontImage);
@@ -205,9 +213,11 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
+    if (frontImage === sideImage) throw new RetakeRequired();
+
     const scores = await scoreAllTraits(
-      frontImage!,
-      sideImage!,
+      frontImage,
+      sideImage,
       profile,
       measurements,
     );
@@ -220,7 +230,16 @@ export async function POST(req: Request): Promise<Response> {
       },
     });
   } catch (error) {
-    console.error("FaceScan analysis failed", error);
+    if (error instanceof RetakeRequired) {
+      return Response.json({ error: error.message }, { status: 422 });
+    }
+    if (error instanceof InvalidAnalysis || error instanceof SyntaxError) {
+      return Response.json(
+        { error: "The review was incomplete. Please try the scan again." },
+        { status: 502 },
+      );
+    }
+    console.error("FaceScan analysis failed", error instanceof Error ? error.name : "Unknown error");
 
     if (
       error instanceof Error &&

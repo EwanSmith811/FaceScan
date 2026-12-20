@@ -26,12 +26,12 @@ const RUBRIC_OPTIONS: Array<{
   {
     value: "male",
     label: "Male rubric",
-    description: "Optimizes percentile calibration for male facial standards.",
+    description: "Use the male rubric for facial proportions and styling tips.",
   },
   {
     value: "female",
     label: "Female rubric",
-    description: "Optimizes percentile calibration for female facial standards.",
+    description: "Use the female rubric for facial proportions and styling tips.",
   },
   {
     value: "universal",
@@ -93,9 +93,8 @@ export default function AnalysisProfileModal({
                 Sharpen The Read
               </h2>
               <p className="mt-2 max-w-lg text-sm leading-6 text-zinc-400">
-                Add a rubric and age range to calibrate percentile comparisons
-                for facial structure, skin, and hair more accurately. You can
-                also skip this.
+                Choose a rubric for the review and an age range for skin and
+                hair context. Skip this to use the general adult rubric.
               </p>
             </div>
 

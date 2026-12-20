@@ -1,25 +1,5 @@
-/**
- * FaceScan eval harness (Phase 0 of HANDOFF.md).
- *
- * Runs the scoring pipeline against a local calibration set and reports
- * spread, rank correlation vs ground truth, and stability. Can refit the
- * calibration anchors used in production.
- *
- * Setup:
- *   1. Create eval/manifest.json (see EXAMPLE_MANIFEST below).
- *   2. Put photo pairs under eval/ (any relative paths work).
- *   3. Ensure OPENAI_API_KEY is set in .env.local or the environment.
- *
- * Usage:
- *   npx tsx scripts/eval.ts                     # report on calibrated pipeline
- *   npx tsx scripts/eval.ts --repeats 3         # add stability check
- *   npx tsx scripts/eval.ts --emit-calibration  # refit lib/calibration-anchors.json from raw scores
- *
- * Ground-truth sources: your own rank ordering, or normed datasets such as the
- * Chicago Face Database / SCUT-FBP5500 (research licenses — fine for local
- * calibration, do not ship their images in the product).
- */
-
+// Run against local paired portraits only. See eval/README.md.
+// Calibration proposals go to eval/, never directly into the live scale.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,27 +25,11 @@ function loadEnvFile(fileName: string): void {
 loadEnvFile(".env.local");
 loadEnvFile(".env");
 
-import { calibrateScore, CALIBRATION_TARGET } from "../lib/calibration";
+import { calibrateScore } from "../lib/calibration";
 import { scoreTraitsRaw } from "../lib/llm-scoring";
-import {
-  computeComposite,
-  type TraitKey,
-  type TraitMap,
-} from "../lib/merge-results";
+import { rawComposite, TRAIT_KEYS } from "../lib/merge-results";
+import { sanitizeMeasurements, type FaceMeasurements } from "../lib/measurements";
 import type { AnalysisProfile } from "../lib/session";
-
-const TRAIT_KEYS: TraitKey[] = [
-  "symmetry",
-  "eyeAreaHarmony",
-  "facialThirds",
-  "chinProjection",
-  "lipFullness",
-  "jawline",
-  "cheekbone",
-  "skin",
-  "hair",
-  "noseHarmony",
-];
 
 const EXAMPLE_MANIFEST = `{
   "cases": [
@@ -85,12 +49,14 @@ interface EvalCase {
   side: string;
   groundTruth?: number;
   profile?: AnalysisProfile | null;
+  measurements?: FaceMeasurements;
 }
 
 interface CaseResult {
   id: string;
   groundTruth: number | null;
-  rawScores: number[][];
+  rawScores: (number | null)[][];
+  rawComposites: number[];
   calibratedComposites: number[];
 }
 
@@ -154,20 +120,6 @@ function quantile(sorted: number[], p: number): number {
   return sorted[lower] * (1 - weight) + sorted[upper] * weight;
 }
 
-function traitMapFromCalibrated(scores: number[]): TraitMap {
-  return Object.fromEntries(
-    TRAIT_KEYS.map((key, index) => [
-      key,
-      {
-        score: scores[index],
-        tip: "",
-        label: key,
-        method: "llm" as const,
-      },
-    ]),
-  ) as TraitMap;
-}
-
 async function runCase(
   evalCase: EvalCase,
   evalDir: string,
@@ -179,7 +131,11 @@ async function runCase(
   const sideBase64 = readFileSync(join(evalDir, evalCase.side)).toString(
     "base64",
   );
-  const rawScores: number[][] = [];
+  const rawScores: (number | null)[][] = [];
+  const rawComposites: number[] = [];
+  const measurements = sanitizeMeasurements(evalCase.measurements);
+  if (evalCase.measurements && !measurements) throw new Error("Invalid landmark fixture");
+  if (frontBase64 === sideBase64) throw new Error("Use a distinct side photo");
   const calibratedComposites: number[] = [];
 
   for (let repeat = 0; repeat < repeats; repeat += 1) {
@@ -187,15 +143,13 @@ async function runCase(
       frontBase64,
       sideBase64,
       evalCase.profile ?? null,
+      measurements,
     );
     const rawVector = TRAIT_KEYS.map((key) => raw.traits[key].score);
     rawScores.push([...rawVector, raw.overallImpression]);
-    calibratedComposites.push(
-      computeComposite(
-        traitMapFromCalibrated(rawVector.map(calibrateScore)),
-        calibrateScore(raw.overallImpression),
-      ),
-    );
+    const blended = rawComposite(raw.traits, raw.overallImpression);
+    rawComposites.push(blended);
+    calibratedComposites.push(calibrateScore(blended));
   }
 
   return {
@@ -203,65 +157,32 @@ async function runCase(
     groundTruth:
       typeof evalCase.groundTruth === "number" ? evalCase.groundTruth : null,
     rawScores,
+    rawComposites,
     calibratedComposites,
   };
 }
 
-// Target-distribution quantiles at fixed probabilities (z-values hardcoded to
-// avoid an inverse-CDF dependency).
-const ANCHOR_GRID: Array<{ p: number; z: number }> = [
-  { p: 0.02, z: -2.054 },
-  { p: 0.1, z: -1.282 },
-  { p: 0.25, z: -0.674 },
-  { p: 0.5, z: 0 },
-  { p: 0.75, z: 0.674 },
-  { p: 0.9, z: 1.282 },
-  { p: 0.98, z: 2.054 },
-];
-
-function emitCalibration(allRawScores: number[]): void {
-  const sorted = allRawScores.slice().sort((a, b) => a - b);
-  const anchors: Array<[number, number]> = [[1, 1]];
-  let previousRaw = 1;
-
-  for (const { p, z } of ANCHOR_GRID) {
-    const raw = Math.round(quantile(sorted, p) * 100) / 100;
-    const calibrated =
-      Math.round(
-        Math.max(
-          1,
-          Math.min(10, CALIBRATION_TARGET.mean + z * CALIBRATION_TARGET.sd),
-        ) * 100,
-      ) / 100;
-
-    if (raw > previousRaw + 0.01) {
-      anchors.push([raw, calibrated]);
-      previousRaw = raw;
-    }
+// Pair quantiles of per-person raw composites with quantiles of reference
+// ratings on the same raw scale. Repeats never give one person extra weight.
+function emitCalibration(rated: CaseResult[]): void {
+  if (rated.length < 20) {
+    console.log("Skipping calibration proposal. Include at least 20 rated pairs.");
+    return;
   }
-
+  const raw = rated.map((r) => mean(r.rawComposites)).sort((a, b) => a - b);
+  const references = rated.map((r) => r.groundTruth as number).sort((a, b) => a - b);
+  const anchors = [[1, calibrateScore(1)]];
+  for (const p of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+    const x = Number(quantile(raw, p).toFixed(2));
+    const y = calibrateScore(quantile(references, p));
+    const [prevX, prevY] = anchors[anchors.length - 1];
+    if (x > prevX && y > prevY && x < 10 && y < 10) anchors.push([x, y]);
+  }
+  if (anchors.length === 1) throw new Error("Insufficient variation for calibration");
   anchors.push([10, 10]);
-
-  const outPath = join(projectRoot, "lib", "calibration-anchors.json");
-  writeFileSync(
-    outPath,
-    `${JSON.stringify(
-      {
-        note: `Fit from ${allRawScores.length} raw trait scores on ${new Date().toISOString().slice(0, 10)} via scripts/eval.ts --emit-calibration`,
-        target: CALIBRATION_TARGET,
-        anchors,
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  console.log(`\nWrote refit anchors to ${outPath}`);
-
-  if (allRawScores.length < 200) {
-    console.log(
-      "Warning: fewer than 20 cases (200 trait scores) — quantiles will be noisy. Grow the calibration set.",
-    );
-  }
+  const outPath = join(projectRoot, "eval", "candidate.json");
+  writeFileSync(outPath, JSON.stringify({ anchors }, null, 2) + "\n");
+  console.log(`Saved a proposal for offline review to ${outPath}`);
 }
 
 async function main(): Promise<void> {
@@ -306,6 +227,7 @@ async function main(): Promise<void> {
           .join(" / ")}${result.groundTruth !== null ? ` (truth ${result.groundTruth})` : ""}`,
       );
     } catch (error) {
+      process.exitCode = 1;
       console.log(
         `${evalCase.id}: FAILED — ${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}`,
       );
@@ -322,7 +244,12 @@ async function main(): Promise<void> {
   console.log("\n=== Spread (calibrated composites) ===");
   console.log(`min ${Math.min(...composites).toFixed(2)}  max ${Math.max(...composites).toFixed(2)}  mean ${mean(composites).toFixed(2)}  sd ${stddev(composites).toFixed(2)}`);
 
-  const withTruth = results.filter((r) => r.groundTruth !== null);
+  const inRange = composites.filter((score) => score >= 6 && score <= 8).length;
+  console.log(`In the 6–8 band: ${inRange}/${composites.length} cases`);
+
+  const withTruth = results.filter((r) =>
+    r.groundTruth !== null && r.groundTruth >= 1 && r.groundTruth <= 10,
+  );
 
   if (withTruth.length >= 5) {
     const rho = spearman(
@@ -337,11 +264,15 @@ async function main(): Promise<void> {
 
   console.log("\n=== Per-trait raw score spread across cases ===");
   TRAIT_KEYS.forEach((key, index) => {
-    const perTrait = results.map((r) => mean(r.rawScores.map((v) => v[index])));
+    const perTrait = results.flatMap((r) => {
+      const visible = r.rawScores.map((v) => v[index]).filter((n): n is number => n !== null);
+      return visible.length ? [mean(visible)] : [];
+    });
+    if (!perTrait.length) return;
     console.log(`${key.padEnd(16)} mean ${mean(perTrait).toFixed(2)}  sd ${stddev(perTrait).toFixed(2)}`);
   });
   const holistic = results.map((r) =>
-    mean(r.rawScores.map((v) => v[TRAIT_KEYS.length])),
+    mean(r.rawScores.map((v) => v[TRAIT_KEYS.length]!)),
   );
   console.log(`${"overallImpr.".padEnd(16)} mean ${mean(holistic).toFixed(2)}  sd ${stddev(holistic).toFixed(2)}`);
 
@@ -357,8 +288,8 @@ async function main(): Promise<void> {
     console.log(`max composite drift across repeats: ${maxDrift.toFixed(2)} (target < 0.4)`);
   }
 
-  if (shouldEmitCalibration) {
-    emitCalibration(results.flatMap((r) => r.rawScores.flat()));
+  if (shouldEmitCalibration && results.length === manifest.cases.length) {
+    emitCalibration(withTruth);
   }
 }
 

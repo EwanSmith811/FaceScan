@@ -60,7 +60,7 @@ async function getLandmarker(): Promise<FaceLandmarkerInstance> {
       return FaceLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_URL },
         runningMode: "IMAGE",
-        numFaces: 1,
+        numFaces: 2,
       });
     })();
 
@@ -94,12 +94,12 @@ export async function extractFrontFace(
     const result = landmarker.detect(image);
     const raw = result.faceLandmarks?.[0];
 
-    if (!raw || raw.length === 0) {
+    if (!raw || raw.length === 0 || result.faceLandmarks?.length !== 1) {
       return { measurements: null, landmarks: null, connections: null };
     }
 
     return {
-      measurements: computeFrontMeasurements(raw),
+      measurements: computeFrontMeasurements(raw, image.naturalWidth, image.naturalHeight),
       landmarks: raw.map((p) => ({ x: p.x, y: p.y })),
       connections: tesselation,
     };

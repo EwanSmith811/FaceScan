@@ -1,57 +1,7 @@
+import { calibrateScore } from "@/lib/calibration";
 import type { AnalysisProfile } from "@/lib/session";
 
-export interface TraitScore {
-  score: number;
-  tip: string;
-  label: string;
-  method: "llm" | "llm+geometry";
-  evidence?: string;
-}
-
-export type TraitKey =
-  | "symmetry"
-  | "eyeAreaHarmony"
-  | "facialThirds"
-  | "chinProjection"
-  | "lipFullness"
-  | "jawline"
-  | "cheekbone"
-  | "skin"
-  | "hair"
-  | "noseHarmony"
-  ;
-
-export type TraitMap = Record<TraitKey, TraitScore>;
-
-// The model's direct holistic gestalt judgment of the whole face, plus the
-// per-trait breakdown. Holistic is the strongest single predictor of rated
-// attractiveness and cannot be reconstructed from a weighted feature sum, so
-// it is carried alongside the traits and blended into the composite.
-export interface ScoredAnalysis {
-  traits: TraitMap;
-  overallImpression: number;
-  overallImpressionEvidence?: string;
-  summary?: string;
-}
-
-export interface AnalysisResult {
-  composite: number;
-  traits: TraitMap;
-  overallImpression: number;
-  overallImpressionEvidence?: string;
-  summary?: string;
-  timestamp: number;
-  profile: AnalysisProfile | null;
-  images: {
-    frontBase64: string;
-    sideBase64: string;
-  };
-}
-
-// Round 2 reweighting per the attractiveness-driver audit: symmetry and facial
-// thirds carry the weakest evidence base and were overweighted; eye area was
-// underweighted; skin and jawline are strong drivers. Sums to 1.0.
-const TRAIT_WEIGHTS: Record<TraitKey, number> = {
+const TRAIT_WEIGHTS = {
   symmetry: 0.06,
   eyeAreaHarmony: 0.12,
   facialThirds: 0.05,
@@ -64,47 +14,80 @@ const TRAIT_WEIGHTS: Record<TraitKey, number> = {
   noseHarmony: 0.09,
 };
 
-// Perceived attractiveness is not a linear average: a clearly weak trait drags
-// the whole face down more than a strength lifts it. Traits below 5.0
-// contribute an extra penalty of half their deficit, on top of the weighted mean.
-const FLAW_PENALTY_THRESHOLD = 5.0;
-const FLAW_PENALTY_FACTOR = 0.5;
+export type TraitKey = keyof typeof TRAIT_WEIGHTS;
+export const TRAIT_KEYS = Object.keys(TRAIT_WEIGHTS) as TraitKey[];
 
-// The composite leans on the model's holistic read, with the feature breakdown
-// as support. This makes it structurally impossible for a feature-level
-// artifact (e.g. a bad landmark hint) to halve an obviously strong face.
+export interface Rating {
+  score: number | null;
+  confidence: number;
+}
+
+export interface TraitScore extends Rating {
+  tip: string;
+  label: string;
+  method: "llm" | "llm+geometry";
+  evidence: string;
+}
+
+export type TraitMap = Record<TraitKey, TraitScore>;
+
+export interface ScoredAnalysis {
+  composite: number;
+  traits: TraitMap;
+  overallImpression: number;
+  overallImpressionEvidence: string;
+  summary: string;
+}
+
+export interface AnalysisResult extends ScoredAnalysis {
+  timestamp: number;
+  profile: AnalysisProfile | null;
+  images: {
+    frontBase64: string;
+    sideBase64: string;
+  };
+}
+
+export const MIN_CONFIDENCE = 0.4;
+export const CLEAR_VIEW = 0.75;
 const HOLISTIC_WEIGHT = 0.55;
 
-function featureComposite(traits: TraitMap): number {
-  const keys = Object.keys(TRAIT_WEIGHTS) as TraitKey[];
-  const weightedScore = keys.reduce(
-    (sum, key) => sum + traits[key].score * TRAIT_WEIGHTS[key],
-    0,
-  );
-  const flawPenalty = keys.reduce(
-    (sum, key) =>
-      sum +
-      TRAIT_WEIGHTS[key] *
-        Math.max(0, FLAW_PENALTY_THRESHOLD - traits[key].score) *
-        FLAW_PENALTY_FACTOR,
-    0,
-  );
+export class RetakeRequired extends Error {
+  constructor() {
+    super(
+      "Use two clear photos of one person, one facing forward and one from the side.",
+    );
+  }
+}
 
-  return weightedScore - flawPenalty;
+// Work entirely on the raw scale. Never substitute an average for a hidden
+// trait. Renormalizing keeps a poor view from counting as a low rating.
+export function rawComposite(
+  traits: Record<TraitKey, Rating>,
+  overallImpression: number,
+): number {
+  let weighted = 0;
+  let totalWeight = 0;
+  let visible = 0;
+  for (const key of TRAIT_KEYS) {
+    const { score, confidence } = traits[key];
+    if (score === null || confidence < MIN_CONFIDENCE) continue;
+    const weight = TRAIT_WEIGHTS[key] * Math.min(1, confidence / CLEAR_VIEW);
+    weighted += score * weight;
+    totalWeight += weight;
+    visible++;
+  }
+  if (visible < 6) throw new RetakeRequired();
+
+  const features = weighted / totalWeight;
+  return HOLISTIC_WEIGHT * overallImpression + (1 - HOLISTIC_WEIGHT) * features;
 }
 
 export function computeComposite(
-  traits: TraitMap,
-  overallImpression?: number,
+  traits: Record<TraitKey, Rating>,
+  overallImpression: number,
 ): number {
-  const features = featureComposite(traits);
-  const blended =
-    typeof overallImpression === "number" && Number.isFinite(overallImpression)
-      ? HOLISTIC_WEIGHT * overallImpression + (1 - HOLISTIC_WEIGHT) * features
-      : features;
-  const composite = Math.max(1, Math.min(10, blended));
-
-  return Math.round(composite * 10) / 10;
+  return calibrateScore(rawComposite(traits, overallImpression));
 }
 
 export function mergeResults(
@@ -112,14 +95,5 @@ export function mergeResults(
   images: AnalysisResult["images"],
   profile: AnalysisProfile | null,
 ): AnalysisResult {
-  return {
-    composite: computeComposite(scored.traits, scored.overallImpression),
-    traits: scored.traits,
-    overallImpression: scored.overallImpression,
-    overallImpressionEvidence: scored.overallImpressionEvidence,
-    summary: scored.summary,
-    timestamp: Date.now(),
-    profile,
-    images,
-  };
+  return { ...scored, timestamp: Date.now(), profile, images };
 }

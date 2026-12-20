@@ -75,6 +75,11 @@ export default function UploadPage() {
         fileToBase64(sideFile),
       ]);
 
+      if (frontBase64 === sideBase64) {
+        setSideError("Choose a different photo showing your side profile.");
+        setSideFile(null);
+        return;
+      }
       saveInput({
         frontBase64,
         sideBase64,
@@ -222,7 +227,7 @@ export default function UploadPage() {
           </button>
 
           <p className="mt-4 text-center text-xs text-zinc-500">
-            Photos are resized client-side before analysis and are never stored.
+            Photos are resized on your device and sent to OpenAI for this review.
           </p>
         </section>
       </div>

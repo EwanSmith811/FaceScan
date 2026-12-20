@@ -1,6 +1,7 @@
 # Local eval / calibration photos and manifest — never commit personal or licensed images
 photos/
 manifest.json
+candidate.json
 *.jpg
 *.jpeg
 *.png

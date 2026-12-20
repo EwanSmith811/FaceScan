@@ -5,20 +5,22 @@ import { motion } from "framer-motion";
 
 import ScoreRing from "@/components/score-ring";
 import { TRAIT_ADVICE } from "@/lib/advice-library";
-import type { TraitKey, TraitScore } from "@/lib/merge-results";
-import type { AnalysisProfile } from "@/lib/session";
-import { getPercentileForTrait } from "@/lib/trait-percentiles";
+import {
+  CLEAR_VIEW,
+  type TraitKey,
+  type TraitScore,
+} from "@/lib/merge-results";
 
 interface TraitCardProps {
   traitKey: TraitKey;
   trait: TraitScore;
   index: number;
-  profile: AnalysisProfile | null;
 }
 
 const descriptions: Record<string, string> = {
   symmetry: "How evenly balanced the left and right sides of your face are",
-  eyeAreaHarmony: "How balanced, open, and well-proportioned your eye area looks",
+  eyeAreaHarmony:
+    "How balanced, open, and well-proportioned your eye area looks",
   facialThirds:
     "How evenly your face divides into forehead, midface, and lower face",
   chinProjection:
@@ -28,17 +30,18 @@ const descriptions: Record<string, string> = {
   cheekbone: "The prominence and lateral projection of your cheekbones",
   skin: "The visible clarity, smoothness, and evenness of your skin",
   hair: "The density, thickness, texture, and grooming quality of your hair",
-  noseHarmony: "How proportionate and balanced your nose looks from the front and side",
+  noseHarmony:
+    "How proportionate and balanced your nose looks from the front and side",
 };
 
-export default function TraitCard({
-  traitKey,
-  trait,
-  index,
-  profile,
-}: TraitCardProps) {
+export default function TraitCard({ traitKey, trait, index }: TraitCardProps) {
   const [tipOpen, setTipOpen] = useState(false);
-  const percentile = getPercentileForTrait(traitKey, trait.score, profile);
+  const visibility =
+    trait.score === null
+      ? "Unscored"
+      : trait.confidence < CLEAR_VIEW
+        ? "Partial view"
+        : "Clear view";
 
   return (
     <motion.div
@@ -52,14 +55,20 @@ export default function TraitCard({
       }}
     >
       <div className="flex items-center gap-4">
-        <ScoreRing score={trait.score} size={80} strokeWidth={7} />
+        {trait.score === null ? (
+          <span className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-2 border-zinc-700 text-xl text-zinc-400">
+            —
+          </span>
+        ) : (
+          <ScoreRing score={trait.score} size={80} strokeWidth={7} />
+        )}
         <div className="flex flex-col gap-1.5">
           <p className="text-sm font-semibold text-white">{trait.label}</p>
-          <p className="text-xs leading-relaxed text-zinc-500">
+          <p className="text-xs leading-relaxed text-zinc-400">
             {descriptions[traitKey]}
           </p>
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-amber-500/80">
-            Top {percentile.topPercentLabel}% of {percentile.comparisonLabel}
+            {visibility}
           </p>
         </div>
       </div>
@@ -70,9 +79,9 @@ export default function TraitCard({
         </p>
       ) : null}
 
-      <div>
+      {trait.tip ? (
         <button
-          className="flex w-fit items-center gap-1.5 text-xs text-zinc-600 transition-colors hover:text-zinc-400"
+          className="flex w-fit items-center gap-1.5 text-xs text-zinc-400 transition-colors hover:text-white"
           onClick={() => setTipOpen((current) => !current)}
           type="button"
         >
@@ -90,18 +99,18 @@ export default function TraitCard({
             ? "Styling Note"
             : "Practical Option"}
         </button>
+      ) : null}
 
-        {tipOpen ? (
-          <motion.div
-            animate={{ opacity: 1, height: "auto" }}
-            initial={{ opacity: 0, height: 0 }}
-          >
-            <p className="border-t border-amber-700/20 pt-2 text-xs leading-relaxed text-amber-100">
-              {trait.tip}
-            </p>
-          </motion.div>
-        ) : null}
-      </div>
+      {tipOpen && trait.tip ? (
+        <motion.div
+          animate={{ opacity: 1, height: "auto" }}
+          initial={{ opacity: 0, height: 0 }}
+        >
+          <p className="border-t border-amber-700/20 pt-2 text-xs leading-relaxed text-amber-100">
+            {trait.tip}
+          </p>
+        </motion.div>
+      ) : null}
     </motion.div>
   );
 }

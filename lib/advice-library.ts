@@ -1,4 +1,4 @@
-import type { TraitKey, TraitMap } from "@/lib/merge-results";
+import { CLEAR_VIEW, type TraitKey, type TraitMap } from "@/lib/merge-results";
 import type { AnalysisRubric } from "@/lib/session";
 
 export type Changeability = "changeable" | "partially-changeable" | "fixed";
@@ -289,14 +289,11 @@ export function getTopPriorities(traits: TraitMap, limit = 3): PriorityItem[] {
 
   return keys
     .filter((key) => TRAIT_ADVICE[key].changeability !== "fixed")
-    .map((key) => ({
-      traitKey: key,
-      label: traits[key].label,
-      score: traits[key].score,
-      tip: traits[key].tip,
-      changeability: TRAIT_ADVICE[key].changeability,
-    }))
-    .filter((item) => item.score < 7)
+    .flatMap((key): PriorityItem[] => {
+      const { score, confidence, label, tip } = traits[key];
+      if (score === null || score >= 7 || confidence < CLEAR_VIEW) return [];
+      return [{ traitKey: key, label, score, tip, changeability: TRAIT_ADVICE[key].changeability }];
+    })
     .sort((a, b) => a.score - b.score)
     .slice(0, limit);
 }

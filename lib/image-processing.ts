@@ -60,7 +60,7 @@ function loadImage(file: Blob): Promise<HTMLImageElement> {
     };
     image.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error("Image load failed"));
+      reject(new Error("Unable to read this photo. Try a JPG or PNG."));
     };
     image.src = objectUrl;
   });
@@ -98,12 +98,16 @@ async function renderAsJpeg(file: Blob, name: string): Promise<File> {
 
   context.drawImage(image, 0, 0, width, height);
 
-  const blob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY);
-  });
-
-  if (blob === null) {
-    throw new Error("Image processing failed.");
+  // Leave room for two base64-encoded photos and the JSON envelope.
+  let blob: Blob | null = null;
+  for (const quality of [JPEG_QUALITY, 0.76, 0.64]) {
+    blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, "image/jpeg", quality);
+    });
+    if (blob && blob.size <= 1_500_000) break;
+  }
+  if (!blob || blob.size > 1_500_000) {
+    throw new Error("Please try a smaller copy of the photo.");
   }
 
   return new File([blob], `${getBaseName(name) || "facescan-upload"}.jpg`, {
@@ -136,16 +140,12 @@ export async function normalizeUploadFile(file: File): Promise<File> {
     try {
       source = await convertHeicToJpeg(file);
     } catch {
-      return file;
+      // Browsers with native HEIC support can decode the original directly.
+      source = file;
     }
   }
 
-  try {
-    const normalizedFile = await renderAsJpeg(source, file.name);
-    return normalizedFile.size > MAX_UPLOAD_BYTES ? file : normalizedFile;
-  } catch {
-    return file;
-  }
+  return renderAsJpeg(source, file.name);
 }
 
 export function fileToBase64(file: File): Promise<string> {

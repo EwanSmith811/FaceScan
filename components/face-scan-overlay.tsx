@@ -14,8 +14,7 @@ interface FaceScanOverlayProps {
 const STATUS_WORDS = [
   "INITIALIZING SCAN",
   "DETECTING FACE",
-  "MAPPING 468 LANDMARKS",
-  "MEASURING GEOMETRY",
+  "REVIEWING BOTH PHOTOS",
   "ANALYZING SYMMETRY",
   "EVALUATING PROPORTIONS",
   "ASSESSING HARMONY",
@@ -81,7 +80,6 @@ export default function FaceScanOverlay({
   const imageRef = useRef<HTMLImageElement | null>(null);
   const [imageReady, setImageReady] = useState(false);
   const [wordIndex, setWordIndex] = useState(0);
-  const [readout, setReadout] = useState({ x: 0.5, y: 0.5, pts: 62000 });
 
   useEffect(() => {
     if (!imageSrc) {
@@ -103,19 +101,6 @@ export default function FaceScanOverlay({
     const id = window.setInterval(
       () => setWordIndex((i) => (i + 1) % STATUS_WORDS.length),
       1400,
-    );
-    return () => window.clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    const id = window.setInterval(
-      () =>
-        setReadout({
-          x: Math.random(),
-          y: Math.random(),
-          pts: 61000 + Math.floor(Math.random() * 3000),
-        }),
-      140,
     );
     return () => window.clearInterval(id);
   }, []);
@@ -294,20 +279,14 @@ export default function FaceScanOverlay({
     };
   }, [landmarks, connections, imageReady]);
 
-  const fmt = (n: number) => n.toFixed(3);
-
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-[#05060b]">
       <canvas ref={canvasRef} className="absolute inset-0" />
 
       {/* top-left telemetry */}
       <div className="pointer-events-none absolute left-6 top-6 font-mono text-[10px] leading-relaxed tracking-[0.15em] text-amber-500/70">
-        <p>DETECTION: {landmarks ? "LOCKED" : "ACQUIRING"}</p>
-        <p>POINTS: {readout.pts.toLocaleString()}</p>
-        <p>
-          POS X/Y: {fmt(readout.x)} / {fmt(readout.y)}
-        </p>
-        <p>MODE: FACIAL GEOMETRY</p>
+        <p>PHOTO REVIEW</p>
+        {landmarks && <p>{landmarks.length} LANDMARKS</p>}
       </div>
 
       {/* top-right pulse */}
@@ -330,7 +309,7 @@ export default function FaceScanOverlay({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.35 }}
-              className="font-mono text-base font-semibold tracking-[0.35em] text-amber-300"
+              className="font-mono text-xs font-semibold tracking-[0.2em] text-amber-300 sm:text-base sm:tracking-[0.35em]"
             >
               {STATUS_WORDS[wordIndex]}
             </motion.p>

@@ -44,7 +44,7 @@ export default function ScoreRing({
       <text
         dominantBaseline="middle"
         fill="white"
-        fontFamily="Inter, sans-serif"
+        fontFamily="var(--font-sans, system-ui), sans-serif"
         fontSize={size * 0.2}
         fontWeight="700"
         textAnchor="middle"

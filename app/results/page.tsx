@@ -8,23 +8,10 @@ import CompositeScore from "@/components/composite-score";
 import TraitCard from "@/components/trait-card";
 import { GLSLHills } from "@/components/ui/glsl-hills";
 import { getTopPriorities } from "@/lib/advice-library";
-import type { AnalysisResult } from "@/lib/merge-results";
+import { TRAIT_KEYS, type AnalysisResult } from "@/lib/merge-results";
 import { clearResult, loadResult } from "@/lib/session";
 
 const GOLD_HILLS_COLOR: [number, number, number] = [0.93, 0.6, 0.14];
-
-const traitOrder = [
-  "symmetry",
-  "eyeAreaHarmony",
-  "facialThirds",
-  "chinProjection",
-  "lipFullness",
-  "jawline",
-  "cheekbone",
-  "skin",
-  "hair",
-  "noseHarmony",
-] as const;
 
 export default function ResultsPage() {
   const router = useRouter();
@@ -61,10 +48,10 @@ export default function ResultsPage() {
       "My FaceScan Results",
       `Overall: ${currentResult.composite}/10`,
       "---",
-      ...traitOrder.map(
-        (key) =>
-          `${currentResult.traits[key].label}: ${currentResult.traits[key].score}/10`,
-      ),
+      ...TRAIT_KEYS.map((key) => {
+        const { label, score } = currentResult.traits[key];
+        return `${label}: ${score === null ? "Not visible" : score.toFixed(1) + "/10"}`;
+      }),
     ];
 
     await navigator.clipboard.writeText(lines.join("\n"));
@@ -154,6 +141,10 @@ export default function ResultsPage() {
 
       <div className="relative z-10">
         <CompositeScore score={currentResult.composite} />
+        <p className="mx-auto mb-8 max-w-md px-6 text-center text-sm text-zinc-400">
+          A subjective AI rating of these photos. The overall impression counts
+          for 55% and visible traits for 45%. A partial view carries less weight.
+        </p>
       </div>
 
       <div className="relative z-10 mx-auto mb-10 grid max-w-4xl grid-cols-1 gap-4 px-6 md:grid-cols-2">
@@ -196,11 +187,10 @@ export default function ResultsPage() {
       </p>
 
       <div className="relative z-10 mx-auto grid max-w-4xl grid-cols-1 gap-4 px-6 pb-16 md:grid-cols-2">
-        {traitOrder.map((key, i) => (
+        {TRAIT_KEYS.map((key, i) => (
           <TraitCard
             index={i}
             key={key}
-            profile={currentResult.profile}
             trait={currentResult.traits[key]}
             traitKey={key}
           />
@@ -238,7 +228,7 @@ export default function ResultsPage() {
               </div>
             ))}
             <p className="text-center text-[11px] leading-relaxed text-zinc-600">
-              Priorities only include below-strong traits with a realistic
+              Priorities only include clearly visible traits under 7 with a realistic
               maintenance, presentation, grooming, or care option. Structural
               traits are excluded.
             </p>
@@ -246,8 +236,7 @@ export default function ResultsPage() {
         </>
       ) : (
         <p className="relative z-10 mx-auto mb-16 max-w-xl px-6 text-center text-sm text-zinc-500">
-          No changeable trait needs a corrective priority. Use the optional
-          notes above for maintenance or presentation only.
+          No clear priorities from these views. You can still explore the optional styling notes.
         </p>
       )}
 
