@@ -150,7 +150,7 @@ export default function ProcessingPage() {
   if (error) {
     return (
       <div className="fixed inset-0 flex flex-col items-center justify-center gap-6 bg-zinc-950">
-        <p className="max-w-xs text-center text-sm text-red-400">{error}</p>
+        <p role="alert" className="max-w-xs text-center text-sm text-red-400">{error}</p>
         <button
           onClick={() => {
             clearInput();

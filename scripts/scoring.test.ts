@@ -436,7 +436,9 @@ test("optional review fails soft and never overrides a retake", async () => {
   await assert.rejects(scoreAllTraits("front", "side"), RetakeRequired);
   const ok = validReview();
   globalThis.fetch = async (_, options) => {
-    if (options?.signal) throw new Error("Network unavailable");
+    if (JSON.parse(String(options?.body)).max_completion_tokens === 64) {
+      throw new Error("Network unavailable");
+    }
     return Response.json({
       choices: [{ message: { content: JSON.stringify(ok) } }],
     });
@@ -498,4 +500,31 @@ test("a failed visual pass preserves the reviewed score, response shape and reta
   assert.deepEqual(result, baseline);
   await assert.rejects(scoreAllTraits("front", "side", null, null, mesh), RetakeRequired);
   assert.doesNotMatch(requests.join(""), /0\.123456789|landmarks|FACESCAN_HYBRID_KEY/);
+});
+
+test("review outages return a temporary error without a score, a retake, or provider details", async () => {
+  let calls = 0;
+  for (const status of [429, 503, 0]) {
+    globalThis.fetch = async () => {
+      calls++;
+      if (!status) throw new TypeError("connection failed");
+      return Response.json(
+        { error: { code: "credit_balance_exhausted", message: "private details" } },
+        { status },
+      );
+    };
+    const response = await POST(new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "outage-test" },
+      body: JSON.stringify({ frontImage: "/9j/AA==", sideImage: "/9j/AQ==" }),
+    }));
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), {
+      error: "The review service is temporarily unavailable. Please try again later.",
+    });
+  }
+  assert.equal(calls, 3);
+  mockReviews([validReview()]);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
 });

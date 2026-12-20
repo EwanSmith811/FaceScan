@@ -1,4 +1,4 @@
-import { InvalidAnalysis, scoreAllTraits } from "@/lib/llm-scoring";
+import { InvalidAnalysis, ReviewUnavailable, scoreAllTraits } from "@/lib/llm-scoring";
 import { RetakeRequired } from "@/lib/merge-results";
 import { sanitizeMeasurements } from "@/lib/measurements";
 import type { AnalysisAgeBand, AnalysisRubric } from "@/lib/session";
@@ -233,6 +233,13 @@ export async function POST(req: Request): Promise<Response> {
       },
     });
   } catch (error) {
+    if (error instanceof ReviewUnavailable) {
+      console.error("FaceScan review unavailable", error.status, error.reason);
+      return Response.json(
+        { error: error.message },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (error instanceof RetakeRequired) {
       return Response.json({ error: error.message }, { status: 422 });
     }

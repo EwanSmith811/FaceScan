@@ -158,6 +158,16 @@ export class InvalidAnalysis extends Error {
   }
 }
 
+// Preserve only non-sensitive diagnostics. Never forward upstream error bodies.
+export class ReviewUnavailable extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: "credits" | "capacity" | "connection" | "service",
+  ) {
+    super("The review service is temporarily unavailable. Please try again later.");
+  }
+}
+
 function requiredText(value: unknown, maxLength = 300): string {
   if (typeof value !== "string" || !value.trim()) throw new InvalidAnalysis();
   return value.trim().slice(0, maxLength);
@@ -257,6 +267,7 @@ async function requestScores(
       ...(model.startsWith("gpt-6")
         ? { reasoning_effort: "none" }
         : { temperature: 0 }),
+      store: false,
       max_completion_tokens: 2600,
       response_format: { type: "json_object" },
       messages: [
@@ -277,9 +288,22 @@ async function requestScores(
         },
       ],
     }),
+    signal: AbortSignal.timeout(40_000),
+  }).catch(() => {
+    throw new ReviewUnavailable(0, "connection");
   });
 
   if (!response.ok) {
+    if (response.status === 429) {
+      const body = await response.json().catch(() => null);
+      const exhausted =
+        body?.error?.code === "credit_balance_exhausted" ||
+        body?.error?.type === "insufficient_quota";
+      throw new ReviewUnavailable(429, exhausted ? "credits" : "capacity");
+    }
+    if (response.status >= 500 || [401, 403, 408].includes(response.status)) {
+      throw new ReviewUnavailable(response.status, "service");
+    }
     throw new Error(`Photo review failed (HTTP ${response.status})`);
   }
 
