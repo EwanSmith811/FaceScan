@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ScanFace } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -56,21 +56,12 @@ export default function HomePage() {
     <main className={styles.hero}>
       <GigachadParallax reducedMotion={reducedMotion} />
       <div className={styles.copy}>
-        <span className={styles.eyebrow}>
-          <ScanFace size={20} strokeWidth={1.7} aria-hidden="true" />
-          AI Facial Analysis
-        </span>
         <h1>
           Mog-O-Meter.
           <br />
           Be a <span className="sr-only">Mogger</span>
           <TypedWord reducedMotion={reducedMotion} />
         </h1>
-        <p>
-          Brutally honest facial analysis.
-          <br />
-          10 traits. 30 seconds.
-        </p>
         <Link className={styles.action} href="/upload">
           Analyze My Face
           <ArrowRight size={19} strokeWidth={2.3} aria-hidden="true" />

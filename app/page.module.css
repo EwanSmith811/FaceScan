@@ -29,18 +29,6 @@
   padding-block: 2rem;
 }
 
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 0.85em;
-  margin-bottom: clamp(1rem, 3vh, 2rem);
-  color: #ff9b54;
-  font-size: clamp(0.7rem, 0.85vw, 0.95rem);
-  font-weight: 650;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-
 .copy h1 {
   margin-left: -0.045em;
   font-size: min(5.95vw, 13vh);
@@ -71,13 +59,6 @@
   50% {
     opacity: 0;
   }
-}
-
-.copy p {
-  color: #d1c8c1;
-  margin-top: clamp(1rem, 3.4vh, 2.25rem);
-  font-size: clamp(1rem, 1.27vw, 1.5rem);
-  line-height: 1.5;
 }
 
 .action {
@@ -129,13 +110,8 @@
   .copy {
     margin: 0;
     padding: 48dvh 0
-      max(clamp(1.5rem, 15dvh - 4rem, 9dvh), env(safe-area-inset-bottom));
+      max(clamp(1.5rem, 19dvh - 3rem, 14dvh), env(safe-area-inset-bottom));
     text-align: center;
-  }
-
-  .eyebrow {
-    justify-content: center;
-    margin-bottom: 1.8dvh;
   }
 
   .copy h1 {
@@ -143,13 +119,8 @@
     font-size: min(10.4vw, 8.5dvh);
   }
 
-  .copy p {
-    margin-top: 2.2dvh;
-    font-size: clamp(0.9rem, 2dvh, 1.35rem);
-  }
-
   .action {
-    margin-top: 3dvh;
+    margin-top: 4dvh;
   }
 }
 
