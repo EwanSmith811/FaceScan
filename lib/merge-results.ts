@@ -1,4 +1,3 @@
-import { calibrateScore } from "@/lib/calibration";
 import { adjustRanking, type RankingSignals } from "@/lib/front-ranking";
 import type { AnalysisProfile } from "@/lib/session";
 
@@ -94,14 +93,6 @@ export function rawComposite(
     ({ score, confidence }) => score !== null && confidence >= CLEAR_VIEW,
   );
   return adjustRanking(base, ranking, clear);
-}
-
-export function computeComposite(
-  traits: Record<TraitKey, Rating>,
-  overallImpression: number,
-  ranking?: RankingSignals,
-): number {
-  return calibrateScore(rawComposite(traits, overallImpression, ranking));
 }
 
 export function mergeResults(

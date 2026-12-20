@@ -4,8 +4,7 @@ import { rankAgreement } from "./ranking";
 import { POST } from "../app/api/analyze/route";
 import { adjustRanking, geometryAdjustment } from "../lib/front-ranking";
 import { getTopPriorities } from "../lib/advice-library";
-import { anchors } from "../lib/calibration-anchors.json";
-import { calibrateScore } from "../lib/calibration";
+import { computeComposite, displayScore } from "../lib/calibration";
 import { InvalidAnalysis, scoreAllTraits } from "../lib/llm-scoring";
 import {
   computeFrontMeasurements,
@@ -13,7 +12,6 @@ import {
   sanitizeMeasurements,
 } from "../lib/measurements";
 import {
-  computeComposite,
   rawComposite,
   RetakeRequired,
   TRAIT_KEYS,
@@ -117,30 +115,28 @@ function ratings(score: number) {
   ) as Record<TraitKey, Rating>;
 }
 
-test("friendly scale has a middle band, two tails and no rank reversals", () => {
-  assert.deepEqual(
-    [1, 4.5, 5.5, 6, 6.5, 7.5, 10].map(calibrateScore),
-    [4, 5.2, 6, 7, 8, 8.8, 10],
-  );
-  assert.ok(
-    anchors.every(
-      ([x, y], i) => !i || (x > anchors[i - 1][0] && y > anchors[i - 1][1]),
-    ),
-  );
-  let previous = 0;
+test("the full raw scale survives without a display adjustment", () => {
   for (let i = 10; i <= 100; i++) {
     const score = i / 10;
-    const displayed = computeComposite(ratings(score), score);
-    assert.equal(displayed, calibrateScore(score));
-    assert.ok(displayed >= previous);
-    previous = displayed;
+    assert.equal(computeComposite(ratings(score), score), score);
   }
-  assert.throws(() => calibrateScore(NaN));
+  assert.throws(() => displayScore(NaN));
+  assert.equal(displayScore(4.35), 4.4);
+  process.env.FACESCAN_DISPLAY_OFFSET = "invalid";
+  assert.throws(() => displayScore(6));
+});
+
+test("the front estimate uses both endpoints with no central clamp", () => {
+  for (const mean of [1, 2, 3, 4, 5]) {
+    const score = 1 + (mean - 1) * (9 / 4);
+    assert.ok(Math.abs(adjustRanking(score, { frontMean: mean }, true) - score) < 1e-9);
+  }
+  assert.equal(adjustRanking(6, { frontMean: 0 }, true), 6);
 });
 
 test("blend raw scores once, reduce partial influence, exclude missing views", () => {
   const traits = ratings(6);
-  assert.equal(computeComposite(traits, 8), calibrateScore(7.1));
+  assert.equal(computeComposite(traits, 8), displayScore(7.1));
   traits.jawline.score = 2;
   const full = rawComposite(traits, 8);
   assert.ok(Math.abs(full - (0.55 * 8 + 0.45 * (6 - 4 * 0.14))) < 1e-9);
@@ -148,7 +144,7 @@ test("blend raw scores once, reduce partial influence, exclude missing views", (
   const partial = rawComposite(traits, 8);
   assert.ok(partial > full && partial < 7.1);
   traits.jawline.confidence = 0.1;
-  assert.equal(computeComposite(traits, 8), calibrateScore(7.1));
+  assert.equal(computeComposite(traits, 8), displayScore(7.1));
   for (const key of TRAIT_KEYS.slice(0, 5)) traits[key].score = null;
   assert.throws(() => computeComposite(traits, 8), RetakeRequired);
 });
@@ -193,6 +189,7 @@ test.beforeEach(() => {
     FACESCAN_GEOMETRY: "on",
     FACESCAN_RANKING: "off",
     FACESCAN_OPENAI_MODEL: "",
+    FACESCAN_DISPLAY_OFFSET: "",
   };
 });
 test.afterEach(() => {
@@ -243,7 +240,7 @@ test("malformed, missing, null, contradictory and mistyped ratings retry once, t
     assert.equal(requests.length, 2);
   }
   const requests = mockReviews(["{", review]);
-  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
   assert.equal(requests.length, 2);
 });
 
@@ -258,7 +255,7 @@ test("hidden traits have no score, advice or priority and geometry labels match 
   const hints = computeFrontMeasurements(landmarks(800, 800), 800, 800);
   const requests = mockReviews([review, review]);
   const result = await scoreAllTraits("front", "side", null, hints);
-  assert.equal(result.composite, 6);
+  assert.equal(result.composite, 5.5);
   assert.equal(result.traits.hair.score, null);
   assert.equal(result.traits.hair.tip, "");
   assert.ok(
@@ -276,6 +273,35 @@ test("hidden traits have no score, advice or priority and geometry labels match 
     "llm",
   );
   assert.doesNotMatch(requests[1], /5.7 degrees/);
+});
+
+test("server applies the display adjustment once, after scoring, to visible numbers only", async () => {
+  process.env.FACESCAN_DISPLAY_OFFSET = "0.3";
+  delete process.env.FACESCAN_RANKING;
+  const review = validReview();
+  Object.assign(review.traits.skin, { bucket: "severely_weak", score: 1.2 });
+  Object.assign(review.traits.hair, { score: null, bucket: null, confidence: 0 });
+  Object.assign(review.traits.cheekbone, { bucket: "exceptional", score: 9.9 });
+  const requests = mockReviews([review, { mean: 3 }]);
+  const response = await POST(new Request("http://localhost/api/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      frontImage: "/9j/AA==", sideImage: "/9j/AQ==", displayOffset: 1,
+    }),
+  }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  const raw = rawComposite(review.traits as Record<TraitKey, Rating>, 5.5, { frontMean: 3 });
+  assert.equal(result.composite, Math.round((raw + 0.3) * 10) / 10);
+  assert.equal(result.overallImpression, 5.8);
+  assert.equal(result.traits.skin.score, 1.5);
+  assert.equal(result.traits.hair.score, null);
+  assert.equal(result.traits.cheekbone.score, 10);
+  assert.deepEqual(Object.keys(result).sort(), [
+    "composite", "overallImpression", "overallImpressionEvidence", "summary", "traits",
+  ]);
+  assert.doesNotMatch(requests.join(""), /FACESCAN_DISPLAY_OFFSET|displayOffset/);
 });
 
 test("route rejects malformed and duplicate uploads, requests a retake, and fails closed on invalid scores", async () => {
@@ -297,7 +323,7 @@ test("route rejects malformed and duplicate uploads, requests a retake, and fail
   assert.equal((await post("/9j/AA==", "/9j/AQ==")).status, 502);
   const response = await post("/9j/AA==", "/9j/AQ==");
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).composite, 6);
+  assert.equal((await response.json()).composite, 5.5);
 });
 
 const typical = {
@@ -366,10 +392,10 @@ test("geometry is bounded, rejects outliers and requires clear traits", () => {
   assert.equal(geometryAdjustment(proportions), 0.25);
   const signals = { frontMean: null, proportions };
   const traits = ratings(6);
-  assert.equal(computeComposite(traits, 6, signals), 7.5);
+  assert.equal(computeComposite(traits, 6, signals), 6.3);
   traits.jawline.confidence = 0.7;
-  assert.equal(computeComposite(traits, 6, signals), 7);
-  assert.equal(adjustRanking(6, { frontMean: 3.36 }, true), 6);
+  assert.equal(computeComposite(traits, 6, signals), 6);
+  assert.equal(adjustRanking(5.5, { frontMean: 3 }, true), 5.5);
   assert.equal(adjustRanking(6, { frontMean: Infinity }, true), 6);
 });
 
@@ -389,11 +415,11 @@ test("front-only review runs once even if main review retries and never receives
     { type: "image_url", image_url: { url: "data:image/jpeg;base64,front" } },
   ]);
   assert.doesNotMatch(requests[1], /25-34|Calibration context|base64,side/);
-  assert.equal(scored.composite, calibrateScore(6 - 0.55 * 0.5 + 0.45 * 0.6));
-  assert.equal(scored.traits.skin.score, 6);
+  assert.equal(scored.composite, displayScore(0.55 * 5.5 + 0.45 * (1 + 2.86 * 2.25)));
+  assert.equal(scored.traits.skin.score, 5.5);
   process.env.FACESCAN_OPENAI_MODEL = "gpt-4.1";
   const legacy = mockReviews([validReview()]);
-  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
   assert.equal(legacy.length, 1);
 });
 
@@ -401,7 +427,7 @@ test("optional review fails soft and never overrides a retake", async () => {
   delete process.env.FACESCAN_RANKING;
   for (const value of ["{", {}, { mean: "4" }, { mean: null }, { mean: 5.1 }]) {
     const requests = mockReviews([validReview(), value]);
-    assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+    assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
     assert.equal(requests.length, 2);
   }
   mockReviews([{ retake: true }, { mean: 4.2 }]);
@@ -413,5 +439,5 @@ test("optional review fails soft and never overrides a retake", async () => {
       choices: [{ message: { content: JSON.stringify(ok) } }],
     });
   };
-  assert.equal((await scoreAllTraits("front", "side")).composite, 6);
+  assert.equal((await scoreAllTraits("front", "side")).composite, 5.5);
 });

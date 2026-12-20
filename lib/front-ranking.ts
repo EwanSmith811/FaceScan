@@ -45,10 +45,9 @@ export function adjustRanking(
     frontMean >= 1 &&
     frontMean <= 5
   ) {
-    // Match the spread of the two estimates before mixing. The front estimate
-    // is independent of the main review and has its own 1–5 scale.
-    const front = 6 + limit((frontMean - 3.36) * 1.2, 0.9);
-    score = 6 + 0.55 * (base - 6) + 0.45 * (front - 6);
+    // Put the entire survey scale on the same 1–10 scale as the main review.
+    const front = 1 + (frontMean - 1) * (9 / 4);
+    score = 0.55 * base + 0.45 * front;
   }
   if (proportions && clearView) score += geometryAdjustment(proportions);
   return Math.max(1, Math.min(10, score));

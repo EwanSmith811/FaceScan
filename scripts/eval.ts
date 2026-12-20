@@ -1,6 +1,5 @@
 // Run against local paired portraits only. See eval/README.md.
-// Calibration proposals go to eval/, never directly into the live scale.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ function loadEnvFile(fileName: string): void {
 loadEnvFile(".env.local");
 loadEnvFile(".env");
 
-import { calibrateScore } from "../lib/calibration";
+import { displayScore } from "../lib/calibration";
 import { scoreTraitsRaw } from "../lib/llm-scoring";
 import { rawComposite, TRAIT_KEYS } from "../lib/merge-results";
 import { sanitizeMeasurements, type FaceMeasurements } from "../lib/measurements";
@@ -58,7 +57,7 @@ interface CaseResult {
   groundTruth: number | null;
   rawScores: (number | null)[][];
   rawComposites: number[];
-  calibratedComposites: number[];
+  displayedComposites: number[];
 }
 
 function mean(values: number[]): number {
@@ -71,14 +70,6 @@ function stddev(values: number[]): number {
   return Math.sqrt(
     values.reduce((sum, v) => sum + (v - m) ** 2, 0) / (values.length - 1),
   );
-}
-
-function quantile(sorted: number[], p: number): number {
-  const position = (sorted.length - 1) * p;
-  const lower = Math.floor(position);
-  const upper = Math.ceil(position);
-  const weight = position - lower;
-  return sorted[lower] * (1 - weight) + sorted[upper] * weight;
 }
 
 async function runCase(
@@ -97,7 +88,7 @@ async function runCase(
   const measurements = sanitizeMeasurements(evalCase.measurements);
   if (evalCase.measurements && !measurements) throw new Error("Invalid landmark fixture");
   if (frontBase64 === sideBase64) throw new Error("Use a distinct side photo");
-  const calibratedComposites: number[] = [];
+  const displayedComposites: number[] = [];
 
   for (let repeat = 0; repeat < repeats; repeat += 1) {
     const raw = await scoreTraitsRaw(
@@ -110,7 +101,7 @@ async function runCase(
     rawScores.push([...rawVector, raw.overallImpression]);
     const blended = rawComposite(raw.traits, raw.overallImpression, raw.ranking);
     rawComposites.push(blended);
-    calibratedComposites.push(calibrateScore(blended));
+    displayedComposites.push(displayScore(blended));
   }
 
   return {
@@ -119,31 +110,8 @@ async function runCase(
       typeof evalCase.groundTruth === "number" ? evalCase.groundTruth : null,
     rawScores,
     rawComposites,
-    calibratedComposites,
+    displayedComposites,
   };
-}
-
-// Pair quantiles of per-person raw composites with quantiles of reference
-// ratings on the same raw scale. Repeats never give one person extra weight.
-function emitCalibration(rated: CaseResult[]): void {
-  if (rated.length < 20) {
-    console.log("Skipping calibration proposal. Include at least 20 rated pairs.");
-    return;
-  }
-  const raw = rated.map((r) => mean(r.rawComposites)).sort((a, b) => a - b);
-  const references = rated.map((r) => r.groundTruth as number).sort((a, b) => a - b);
-  const anchors = [[1, calibrateScore(1)]];
-  for (const p of [0.1, 0.25, 0.5, 0.75, 0.9]) {
-    const x = Number(quantile(raw, p).toFixed(2));
-    const y = calibrateScore(quantile(references, p));
-    const [prevX, prevY] = anchors[anchors.length - 1];
-    if (x > prevX && y > prevY && x < 10 && y < 10) anchors.push([x, y]);
-  }
-  if (anchors.length === 1) throw new Error("Insufficient variation for calibration");
-  anchors.push([10, 10]);
-  const outPath = join(projectRoot, "eval", "candidate.json");
-  writeFileSync(outPath, JSON.stringify({ anchors }, null, 2) + "\n");
-  console.log(`Saved a proposal for offline review to ${outPath}`);
 }
 
 async function main(): Promise<void> {
@@ -151,7 +119,6 @@ async function main(): Promise<void> {
   const repeatsIndex = args.indexOf("--repeats");
   const repeats =
     repeatsIndex >= 0 ? Math.max(1, Number(args[repeatsIndex + 1]) || 1) : 1;
-  const shouldEmitCalibration = args.includes("--emit-calibration");
   const evalDir = join(projectRoot, "eval");
   const manifestPath = join(evalDir, "manifest.json");
 
@@ -183,7 +150,7 @@ async function main(): Promise<void> {
       const result = await runCase(evalCase, evalDir, repeats);
       results.push(result);
       console.log(
-        `${result.id}: composite ${result.calibratedComposites
+        `${result.id}: composite ${result.displayedComposites
           .map((c) => c.toFixed(1))
           .join(" / ")}${result.groundTruth !== null ? ` (truth ${result.groundTruth})` : ""}`,
       );
@@ -200,9 +167,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  const composites = results.map((r) => mean(r.calibratedComposites));
+  const composites = results.map((r) => mean(r.displayedComposites));
 
-  console.log("\n=== Spread (calibrated composites) ===");
+  console.log("\n=== Spread (displayed composites) ===");
   console.log(`min ${Math.min(...composites).toFixed(2)}  max ${Math.max(...composites).toFixed(2)}  mean ${mean(composites).toFixed(2)}  sd ${stddev(composites).toFixed(2)}`);
 
   const inRange = composites.filter((score) => score >= 6 && score <= 8).length;
@@ -214,16 +181,20 @@ async function main(): Promise<void> {
   );
 
   if (withTruth.length >= 5) {
-    const { rho, agreed, tied, reversed, total } = rankAgreement(
-      withTruth.map((r) => r.groundTruth as number),
-      // Repeats average tenths. Equal means should stay tied after addition.
-      withTruth.map((r) => Number(mean(r.calibratedComposites).toFixed(10))),
-    );
-    console.log(`\n=== Rank correlation vs ground truth (n=${withTruth.length}) ===`);
-    console.log(`Spearman rho: ${rho?.toFixed(3) ?? "undefined (constant ranks)"}`);
-    if (total) {
-      const rate = ((100 * agreed) / total).toFixed(1);
-      console.log(`Pairs with distinct references: ${total} | ${agreed} agreed (${rate}%), ${tied} tied, ${reversed} reversed`);
+    const truth = withTruth.map((r) => r.groundTruth as number);
+    for (const field of ["rawComposites", "displayedComposites"] as const) {
+      const label = field === "rawComposites" ? "Raw" : "Displayed";
+      // Keep equal means tied across repeated reviews.
+      const values = withTruth.map((r) => Number(mean(r[field]).toFixed(10)));
+      const { rho, agreed, tied, reversed, total } = rankAgreement(truth, values);
+      const mae = mean(values.map((v, i) => Math.abs(v - truth[i])));
+      console.log(`\n=== ${label} scores vs ground truth (n=${truth.length}) ===`);
+      console.log(`Mean absolute error: ${mae.toFixed(3)}`);
+      console.log(`Spearman rho: ${rho?.toFixed(3) ?? "undefined (constant ranks)"}`);
+      if (total) {
+        const rate = ((100 * agreed) / total).toFixed(1);
+        console.log(`Pairs with distinct references: ${total} | ${agreed} agreed (${rate}%), ${tied} tied, ${reversed} reversed`);
+      }
     }
   } else {
     console.log("\n(Fewer than 5 cases with groundTruth — skipping rank correlation.)");
@@ -248,15 +219,11 @@ async function main(): Promise<void> {
     const maxDrift = Math.max(
       ...results.map(
         (r) =>
-          Math.max(...r.calibratedComposites) -
-          Math.min(...r.calibratedComposites),
+          Math.max(...r.displayedComposites) -
+          Math.min(...r.displayedComposites),
       ),
     );
     console.log(`max composite drift across repeats: ${maxDrift.toFixed(2)} (target < 0.4)`);
-  }
-
-  if (shouldEmitCalibration && results.length === manifest.cases.length) {
-    emitCalibration(withTruth);
   }
 }
 
